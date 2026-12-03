@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titulo %}Como baixar os arquivos{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Como baixar os arquivos do ERP</h1>
+  <a class="botao secundario" href="{{ url_for('nova_execucao') }}">Ir para Nova execução</a>
+</div>
+<p class="dica sem-margem">Passo a passo para exportar o Balancete, as Entradas e os Lançamentos antes de rodar o sistema Despesas.</p>
+
+<nav class="abas" aria-label="Documentos">
+  {% for a in abas %}
+  <a href="{{ url_for('como_baixar', aba=a.id) }}" class="{{ 'ativo' if a.id == atual.id }}"
+     {% if a.id == atual.id %}aria-current="page"{% endif %}>{{ a.titulo }}</a>
+  {% endfor %}
+</nav>
+
+{% if atual.modulo %}
+<div class="guia-cabecalho">
+  <span><strong>Módulo:</strong> {{ atual.modulo }}</span>
+  <span><strong>Caminho:</strong>
+    {% set cam = atual.caminho if atual.id != 'lancamentos' else caminho_lanc %}
+    {% if cam %}<code class="caminho">{{ cam }}</code>{% else %}<span class="etq guia-validar">a confirmar pela equipe</span>{% endif %}
+  </span>
+</div>
+{% endif %}
+
+{% for s in atual.secoes %}
+<section class="bloco guia-secao">
+  <div class="titulo-linha">
+    <h2>{{ s.titulo }}</h2>
+    {% if s.status == 'CONFIRMADO' %}<span class="etq guia-confirmado" title="Descrito no suporte oficial do ERP">Confirmado</span>
+    {% elif s.status %}<span class="etq guia-validar" title="Pode variar conforme versão, licença ou perfil">Validar na instalação</span>{% endif %}
+  </div>
+  {% for tipo, conteudo in s.blocos %}
+    {% if tipo == 'p' %}<p>{{ conteudo }}</p>
+    {% elif tipo == 'caminho' %}
+      {% set cam = conteudo if conteudo else caminho_lanc %}
+      <p class="guia-caminho">Caminho no menu:
+        {% if cam %}<code class="caminho">{{ cam }}</code>{% else %}<span class="etq guia-validar">a confirmar pela equipe</span>{% endif %}</p>
+    {% elif tipo == 'passos' %}<ol class="passos guia-passos">{% for i in conteudo %}<li>{{ i }}</li>{% endfor %}</ol>
+    {% elif tipo == 'lista' %}<ul>{% for i in conteudo %}<li>{{ i }}</li>{% endfor %}</ul>
+    {% elif tipo == 'check' %}<ul class="guia-check">{% for i in conteudo %}<li>{{ i }}</li>{% endfor %}</ul>
+    {% elif tipo == 'dica' %}<div class="guia-caixa guia-dica"><strong>Dica</strong>{{ conteudo }}</div>
+    {% elif tipo == 'atencao' %}<div class="guia-caixa guia-atencao"><strong>Atenção</strong>{{ conteudo }}</div>
+    {% elif tipo == 'despesas9' %}<div class="guia-caixa guia-despesas9"><strong>No sistema Despesas</strong>{{ conteudo }}</div>
+    {% elif tipo == 'tabela' %}
+      <div class="tabela-rolagem"><table>
+        <thead><tr>{% for c in conteudo[0] %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for linha in conteudo[1] %}<tr>{% for v in linha %}<td>{% if loop.first %}<strong>{{ v }}</strong>{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table></div>
+    {% endif %}
+  {% endfor %}
+</section>
+{% endfor %}
+
+<p class="dica">{{ fonte }}</p>
+{% endblock %}

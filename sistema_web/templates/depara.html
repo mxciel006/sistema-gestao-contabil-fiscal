@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block titulo %}De-Para{% endblock %}
+{% block conteudo %}
+<h1>De-Para manual</h1>
+{% if not empresas %}
+<div class="msg msg-aviso">Nenhuma empresa com base de conhecimento ainda. Processe uma execução com o Balancete primeiro.</div>
+{% else %}
+<p class="dica">Estas tabelas têm <strong>prioridade máxima</strong> sobre o que a automação aprende. Cada alteração vale a partir
+  da próxima execução, fica registrada no histórico abaixo (antes e depois) e o arquivo anterior é guardado como backup.</p>
+
+{% if empresas | length > 1 %}
+<form method="get" action="{{ url_for('ver_depara') }}" class="filtros">
+  <input type="hidden" name="tabela" value="{{ tabela }}">
+  <div><label for="cnpj">Empresa</label><select id="cnpj" name="cnpj">
+    {% for e in empresas %}<option value="{{ e.cnpj }}" {{ 'selected' if e.cnpj == cnpj }}>{{ e.nome }} · {{ e.cnpj | cnpj }}</option>{% endfor %}
+  </select></div>
+  <div class="acoes"><button class="botao" type="submit">Trocar</button></div>
+</form>
+{% else %}
+<p><strong>{{ empresas[0].nome }}</strong> · {{ cnpj | cnpj }}</p>
+{% endif %}
+
+<nav class="abas" aria-label="Tabelas">
+  {% for chave, d in tabelas.items() %}
+  <a href="{{ url_for('ver_depara', cnpj=cnpj, tabela=chave) }}" class="{{ 'ativo' if chave == tabela }}">{{ d.titulo }}</a>
+  {% endfor %}
+</nav>
+
+{% set forn = tabela == 'fornecedores' %}
+{% if excluir is not none %}
+  {% set ln = t.linhas[excluir] %}
+  <div class="bloco bloco-alerta">
+    <h2>Excluir esta linha?</h2>
+    <p>{% if forn %}{{ ln[0] | cnpj or '(sem CNPJ)' }} · {{ ln[1] }}{% else %}{{ ln[0] }}{% if ln[1] %} · {{ ln[1] | cnpj }}{% endif %}{% endif %}
+      → conta {{ ln[2] }} {{ plano.descricao(ln[2]) }}</p>
+    <form method="post" action="{{ url_for('salvar_depara') }}" class="acoes">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="cnpj" value="{{ cnpj }}"><input type="hidden" name="tabela" value="{{ tabela }}">
+      <input type="hidden" name="sha" value="{{ t.sha }}"><input type="hidden" name="acao" value="EXCLUIR">
+      <input type="hidden" name="indice" value="{{ excluir }}">
+      <button class="botao botao-perigo" type="submit">Excluir</button>
+      <a class="botao secundario" href="{{ url_for('ver_depara', cnpj=cnpj, tabela=tabela) }}">Cancelar</a>
+    </form>
+  </div>
+{% endif %}
+
+{% set em_edicao = editar is not none %}
+{% set atual = t.linhas[editar] if em_edicao else none %}
+{% if form %}{% set v = form %}
+{% elif atual and forn %}{% set v = {'documento': atual[0], 'nome': atual[1], 'conta': atual[2], 'observacao': atual[3]} %}
+{% elif atual %}{% set v = {'natureza': atual[0], 'documento': atual[1], 'conta': atual[2], 'observacao': atual[3]} %}
+{% else %}{% set v = {} %}{% endif %}
+<form method="post" action="{{ url_for('salvar_depara') }}" class="bloco">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="cnpj" value="{{ cnpj }}"><input type="hidden" name="tabela" value="{{ tabela }}">
+  <input type="hidden" name="sha" value="{{ t.sha }}">
+  <input type="hidden" name="acao" value="{{ 'ALTERAR' if em_edicao else 'INCLUIR' }}">
+  {% if em_edicao %}<input type="hidden" name="indice" value="{{ editar }}">{% endif %}
+  <h2>{{ 'Alterar linha ' ~ (editar + 1) if em_edicao else 'Incluir linha' }}</h2>
+  <div class="grade-form">
+    {% if forn %}
+    <div><label for="documento">CNPJ/CPF do fornecedor</label>
+      <input type="text" id="documento" name="documento" value="{{ v.documento or '' }}" maxlength="20" inputmode="numeric"></div>
+    <div class="largo"><label for="nome">Nome do fornecedor <span class="dica">(opcional se tiver CNPJ)</span></label>
+      <input type="text" id="nome" name="nome" value="{{ v.nome or '' }}" maxlength="120"></div>
+    {% else %}
+    <div class="largo"><label for="natureza">Natureza</label>
+      <input type="text" id="natureza" name="natureza" value="{{ v.natureza or '' }}" maxlength="200" placeholder="04.05.06 - Água e Esgoto" required></div>
+    <div><label for="documento">CNPJ do fornecedor <span class="dica">(vazio = qualquer)</span></label>
+      <input type="text" id="documento" name="documento" value="{{ v.documento or '' }}" maxlength="20" inputmode="numeric"></div>
+    {% endif %}
+    <div><label for="conta">Conta {{ t.definicao.tipo_conta }} <span class="dica">(código reduzido)</span></label>
+      <input type="text" id="conta" name="conta" value="{{ v.conta or '' }}" maxlength="8" inputmode="numeric" required></div>
+    <div class="largo"><label for="observacao">Observação <span class="dica">(por que esta regra existe)</span></label>
+      <input type="text" id="observacao" name="observacao" value="{{ v.observacao or '' }}" maxlength="300"></div>
+  </div>
+  <div class="acoes">
+    <button class="botao" type="submit">{{ 'Salvar alteração' if em_edicao else 'Incluir' }}</button>
+    {% if em_edicao %}<a class="botao secundario" href="{{ url_for('ver_depara', cnpj=cnpj, tabela=tabela) }}">Cancelar</a>{% endif %}
+  </div>
+  <p class="dica">A conta precisa existir no plano de contas da empresa e ser analítica.</p>
+</form>
+
+<div class="bloco">
+  <h2>{{ t.definicao.titulo }} ({{ t.linhas | length }})</h2>
+  <div class="tabela-rolagem"><table>
+    <thead><tr><th>#</th>
+      {% if forn %}<th>CNPJ/CPF</th><th>Fornecedor</th>{% else %}<th>Natureza</th><th>CNPJ fornecedor</th>{% endif %}
+      <th>Conta</th><th>Descrição da conta</th><th>Observação</th><th></th></tr></thead>
+    <tbody>
+    {% for ln in t.linhas %}
+      <tr class="{{ 'linha-destaque' if loop.index0 in (editar, excluir) }}"><td>{{ loop.index }}</td>
+        {% if forn %}<td>{{ ln[0] | cnpj }}</td><td>{{ ln[1] }}</td>{% else %}<td>{{ ln[0] }}</td><td>{{ ln[1] | cnpj if ln[1] else 'qualquer' }}</td>{% endif %}
+        <td><strong>{{ ln[2] }}</strong></td>
+        <td>{% set desc = plano.descricao(ln[2]) %}{% if desc %}{{ desc }}{% else %}<span class="texto-erro">conta não encontrada no plano</span>{% endif %}</td>
+        <td>{{ ln[3] }}</td>
+        <td class="sem-quebra">
+          <a class="botao secundario pequeno" href="{{ url_for('ver_depara', cnpj=cnpj, tabela=tabela, editar=loop.index0) }}">Editar</a>
+          <a class="botao secundario pequeno" href="{{ url_for('ver_depara', cnpj=cnpj, tabela=tabela, excluir=loop.index0) }}">Excluir</a>
+        </td></tr>
+    {% else %}<tr><td colspan="7" class="vazio">Nenhuma linha.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="dica">Arquivo: {{ t.caminho.name }}</p>
+</div>
+
+<div class="bloco">
+  <h2>Histórico de alterações</h2>
+  <div class="tabela-rolagem"><table class="tabela-compacta">
+    <thead><tr><th>Data/hora</th><th>Quem</th><th>Ação</th><th>Antes</th><th>Depois</th></tr></thead>
+    <tbody>
+    {% for h in historico %}
+      <tr><td>{{ h.data_hora | data_br }}</td><td>{{ h.nome }}</td><td>{{ h.acao | capitalize }}</td>
+        <td>{% if h.antes %}{% for k, x in loads(h.antes).items() if x %}<div><span class="dica">{{ k.split(' (')[0] }}:</span> {{ x }}</div>{% endfor %}{% endif %}</td>
+        <td>{% if h.depois %}{% for k, x in loads(h.depois).items() if x %}<div><span class="dica">{{ k.split(' (')[0] }}:</span> {{ x }}</div>{% endfor %}{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="vazio">Nenhuma alteração feita pelo sistema ainda.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+{% endblock %}

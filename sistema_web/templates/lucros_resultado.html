@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titulo %}Distribuição de lucros{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Distribuição de lucros <small>{{ d.empresa_nome }} · competência {{ comp_br(d.competencia) }}</small></h1>
+  <a class="botao secundario pequeno" href="{{ url_for('calculos', setor='contabil', aba='lucros', empresa=d.empresa) }}">Nova distribuição</a>
+</div>
+<p class="dica">Exportada em {{ d.criado_em | data_br }} por {{ d.criado_por | pessoa }} · pagamento em {{ d.data_pagamento[8:10] }}/{{ d.data_pagamento[5:7] }}/{{ d.data_pagamento[:4] }}</p>
+{% for a in d.avisos %}<div class="msg msg-aviso">{{ a }}</div>{% endfor %}
+
+<div class="kpis">
+  <div class="kpi"><small>Lucro distribuído</small><strong>{{ reais(d.total) }}</strong></div>
+  <div class="kpi"><small>Sócios</small><strong>{{ d.socios | length }}</strong></div>
+  <div class="kpi"><small>IRRF informado</small><strong>{{ reais(d.socios | sum(attribute='irrf')) }}</strong></div>
+  <div class="kpi"><small>Líquido pago</small><strong>{{ reais(d.total - (d.socios | sum(attribute='irrf'))) }}</strong></div>
+</div>
+
+<section class="bloco">
+  <h2>Arquivos para o ERP</h2>
+  <div class="grade-2">
+    <div class="calc-resultado">
+      <h3>Contábil: lançamentos</h3>
+      <p><a class="botao" href="{{ url_for('lucros_lanctos', did=d.id) }}">Baixar lanctos.txt</a></p>
+      <p class="dica">Mesmo formato da planilha "Importação de Lançamentos Contábeis": importe com a empresa aberta no ERP, na rotina de importação de lançamentos que a equipe já usa.</p>
+    </div>
+    <div class="calc-resultado">
+      <h3>Fiscal: EFD-Reinf (rendimentos isentos)</h3>
+      {% if d.reinf %}<p><a class="botao" href="{{ url_for('lucros_reinf', did=d.id) }}">Baixar CSV da Reinf</a></p>{% else %}<p class="dica">Nenhum sócio sem IRRF: não há CSV de rendimentos isentos.</p>{% endif %}
+      <p class="dica">Competência da Reinf: <strong>{{ reinf_comp }}</strong> (lucros entram por trimestre, no mês seguinte ao trimestre do pagamento). No ERP: Relatórios &gt; Informativos &gt; Federais &gt; EFD Reinf &gt; Enviar arquivos, competência {{ reinf_comp }}, [Outros Dados] e [Gravar]; depois Utilitários &gt; Importação &gt; Importador &gt; Importar, conjunto "Rendimentos isentos - Excel" (natureza 12001). Central de Soluções 11077.</p>
+      {% if fora %}<div class="msg msg-aviso">Fora do CSV (têm IRRF, não são rendimento isento): {% for s in fora %}{{ s.nome }} ({{ reais(s.irrf) }}){{ ', ' if not loop.last }}{% endfor %}. Lance esses pagamentos com retenção no ERP (R-4010/R-4020).</div>{% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="bloco">
+  <h2>Por sócio</h2>
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Sócio</th><th>CPF/CNPJ</th><th>Participação</th><th>Valor</th><th>IRRF</th><th>Líquido</th><th>Débito</th><th>Crédito</th></tr></thead>
+    <tbody>{% for s in d.socios %}
+      <tr><td><strong>{{ s.nome }}</strong></td><td>{{ s.documento }}</td><td>{{ '%.2f' | format(s.participacao) }}%</td>
+        <td>{{ reais(s.valor) }}</td><td>{{ reais(s.irrf) }}</td><td>{{ reais(s.valor - s.irrf) }}</td>
+        <td>{{ s.conta_lucros_pagar }} <span class="dica">{{ descr(s.conta_lucros_pagar) }}</span></td>
+        <td>{{ s.conta_banco }} <span class="dica">{{ descr(s.conta_banco) }}</span></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+
+<section class="bloco">
+  <h2>Lançamentos gerados</h2>
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Lote</th><th>Data</th><th>Débito</th><th>Crédito</th><th>Valor</th><th>Complemento</th></tr></thead>
+    <tbody>{% for l in linhas %}
+      <tr class="{{ 'linha-destaque' if l.inicia }}"><td>{{ l.lote if l.inicia else '' }}</td><td class="sem-quebra">{{ l.data.strftime('%d/%m/%Y') }}</td>
+        <td>{{ l.deb }}</td><td>{{ l.cred }}</td><td class="sem-quebra">{{ reais(l.valor) }}</td><td>{{ l.compl }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="dica">Histórico padrão: {{ d.historico or '(sem código, só complemento)' }}. Filial e centro de custo em branco.</p>
+</section>
+{% endblock %}

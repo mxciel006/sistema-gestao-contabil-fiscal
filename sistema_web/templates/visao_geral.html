@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from "_macros.html" import senha_olho with context %}
+{% from "_equipe.html" import quadro_equipe %}
+{% block titulo %}Visão Geral{% endblock %}
+{% block conteudo %}
+{# Visão Geral em blocos (Bento), prévia de 01/12/2026: mesmo conteúdo de antes, reorganizado por pergunta.
+   Paleta da marca (azul-marinho #0A1B3E e azul #013799) em tokens --vg-* com versão clara e escura (estilo.css). #}
+{% set tot = namespace(total=0, concl=0, atras=0, rev=0, semresp=0, aguard=0, devol=0) %}
+{% for i in indicadores %}
+  {% set tot.total = tot.total + i.total %}{% set tot.concl = tot.concl + i.concluidas %}
+  {% set tot.atras = tot.atras + i.atrasadas %}{% set tot.rev = tot.rev + i.revisao %}
+  {% set tot.semresp = tot.semresp + i.sem_responsavel %}{% set tot.devol = tot.devol + i.devolucoes %}
+  {% if i.departamento != 'FISCAL' %}{% set tot.aguard = tot.aguard + i.aguardando_fiscal %}{% endif %}
+{% endfor %}
+{% set pct = ((100 * tot.concl / tot.total) | round | int) if tot.total else 0 %}
+{% set n_on = equipe | selectattr('online') | list | length %}
+<div class="vg">
+<header class="vg-cab">
+  <div>
+    <h1>Visão Geral</h1>
+    <p class="vg-sub">Competência em trabalho <strong class="vg-num">{{ comp[5:7] }}/{{ comp[:4] }}</strong></p>
+  </div>
+  <span class="vg-vivo" title="Pessoas com o sistema aberto agora"><span class="vg-pulso" aria-hidden="true"></span>
+    <span class="vg-num" data-presenca-total>{{ n_on }}</span>&nbsp;de {{ equipe | length }} online</span>
+</header>
+
+{% if backup.ultimo_erro %}
+<div class="vg-alerta vg-alerta-erro">{{ icone('alerta', 'ic mini') }} Último backup falhou ({{ backup.erro_em | data_br }}): {{ backup.ultimo_erro }}
+  · <a href="{{ url_for('configuracoes') }}">Configurações</a></div>
+{% elif backup_atrasado %}
+<div class="vg-alerta vg-alerta-aviso">{{ icone('alerta', 'ic mini') }} O backup no Z: está sem rodar há mais de 48 horas.
+  <a href="{{ url_for('configuracoes') }}">Fazer backup agora</a></div>
+{% endif %}
+
+<div class="vg-bento">
+  {# ---- bloco principal: andamento da competência ---- #}
+  <section class="vg-bloco vg-hero" aria-labelledby="vg-hero-t">
+    <div class="vg-bloco-cab"><h2 id="vg-hero-t">Tarefas da competência</h2>
+      <a class="vg-link" href="{{ url_for('agenda_tela') }}">Agenda {{ icone('seta', 'ic mini vg-seta') }}</a></div>
+    {% if tot.total %}
+    <div class="vg-hero-num"><span class="vg-num vg-grande">{{ pct }}<small>%</small></span>
+      <span class="vg-hero-txt">concluído<br><span class="vg-num">{{ tot.concl }}</span> de <span class="vg-num">{{ tot.total }}</span> tarefas</span></div>
+    <ul class="vg-setores-prog">
+    {% for i in indicadores %}{% set d = (deps | selectattr('codigo', 'equalto', i.departamento) | first) %}
+      <li><a href="{{ url_for('tarefas_setor', dep=i.departamento) }}">
+        <span class="vg-prog-nome">{{ d.nome }}</span>
+        <progress class="vg-prog cor-{{ d.cor }}" max="100" value="{{ i.pct }}">{{ i.pct }}%</progress>
+        <span class="vg-num vg-prog-pct">{{ i.pct }}%</span></a></li>
+    {% endfor %}
+    </ul>
+    {% else %}
+    <p class="vg-vazio">Ainda não há tarefas geradas para esta competência.</p>
+    {% endif %}
+  </section>
+
+  {# ---- indicadores rápidos: cada um responde a uma pergunta e abre a lista ---- #}
+  <a class="vg-bloco vg-kpi {{ 'vg-kpi-erro' if tot.atras }}" href="{{ url_for('agenda_tela') }}">
+    <span class="vg-kpi-rot">Atrasadas</span><span class="vg-num vg-kpi-n">{{ tot.atras }}</span>
+    <span class="vg-kpi-dica">{{ 'precisam de atenção' if tot.atras else 'nada atrasado' }}</span></a>
+  <a class="vg-bloco vg-kpi" href="{{ url_for('minhas_tarefas') }}">
+    <span class="vg-kpi-rot">Em revisão</span><span class="vg-num vg-kpi-n">{{ tot.rev }}</span>
+    <span class="vg-kpi-dica"><span class="vg-num">{{ tot.devol }}</span> devolução(ões) no mês</span></a>
+  <a class="vg-bloco vg-kpi {{ 'vg-kpi-aviso' if tot.semresp }}" href="{{ url_for('empresas_lista') }}">
+    <span class="vg-kpi-rot">Sem responsável</span><span class="vg-num vg-kpi-n">{{ tot.semresp }}</span>
+    <span class="vg-kpi-dica">{{ 'distribuir na carteira' if tot.semresp else 'carteira completa' }}</span></a>
+  <a class="vg-bloco vg-kpi {{ 'vg-kpi-aviso' if tot.aguard }}" href="{{ url_for('tarefas_setor', dep='CONTABIL') }}">
+    <span class="vg-kpi-rot">Aguardando Fiscal</span><span class="vg-num vg-kpi-n">{{ tot.aguard }}</span>
+    <span class="vg-kpi-dica">empresa(s) no Contábil e no DP</span></a>
+
+  {# ---- um bloco por setor: tarefas das empresas e ferramentas ---- #}
+  {% for d in deps %}
+  {% set i = (indicadores | selectattr('departamento', 'equalto', d.codigo) | first) if indicadores else none %}
+  <section class="vg-bloco vg-setor cor-{{ d.cor }}" aria-labelledby="vg-dep-{{ d.codigo }}">
+    <div class="vg-bloco-cab">
+      <h2 id="vg-dep-{{ d.codigo }}">{{ icone(d.icone, 'ic vg-ic-dep') }} {{ d.nome }}</h2>
+      <a class="vg-link" href="{{ url_for('ver_departamento', codigo=d.codigo) }}">Painel {{ icone('seta', 'ic mini vg-seta') }}</a>
+    </div>
+    {% if i and i.total %}
+    <a class="vg-setor-num" href="{{ url_for('tarefas_setor', dep=d.codigo) }}">
+      <span class="vg-num vg-medio">{{ i.pct }}%</span>
+      <span class="vg-kpi-dica"><span class="vg-num">{{ i.concluidas }}</span>/<span class="vg-num">{{ i.total }}</span> tarefas concluídas</span></a>
+    <progress class="vg-prog cor-{{ d.cor }}" max="100" value="{{ i.pct }}">{{ i.pct }}%</progress>
+    <dl class="vg-mini">
+      <div><dt>Em revisão</dt><dd class="vg-num">{{ i.revisao }}</dd></div>
+      <div><dt>Atrasadas</dt><dd class="vg-num {{ 'vg-txt-erro' if i.atrasadas }}">{{ i.atrasadas }}</dd></div>
+      <div><dt>Devoluções</dt><dd class="vg-num">{{ i.devolucoes }}</dd></div>
+      {% if i.sem_responsavel %}<div><dt>Sem resp.</dt><dd class="vg-num vg-txt-aviso">{{ i.sem_responsavel }}</dd></div>{% endif %}
+    </dl>
+    {% if i.por_pessoa %}<div class="vg-chips"><span class="vg-chips-rot">Atrasos por pessoa</span>{% for nome, n in i.por_pessoa[:4] %}<span class="vg-chip">{{ nome }} · <span class="vg-num">{{ n }}</span></span>{% endfor %}</div>{% endif %}
+    {% elif i %}
+    <p class="vg-vazio">Sem tarefas nesta competência.</p>
+    {% endif %}
+    <div class="vg-ganchos">
+      {% for ga in ganchos[d.codigo] %}
+        {% if ga.tipo == 'MODULO' and ga.destino in modulos %}
+        <a class="vg-chip vg-chip-link" href="{{ url_for(modulos[ga.destino][2]) }}">{{ icone('modulo', 'ic mini') }}{{ ga.nome }}</a>
+        {% else %}
+        <a class="vg-chip vg-chip-link" href="{{ ga.destino }}" target="_blank" rel="noopener noreferrer">{{ icone('link', 'ic mini') }}{{ ga.nome }}</a>
+        {% endif %}
+      {% endfor %}
+      <a class="vg-chip vg-chip-novo" href="{{ url_for('ver_departamento', codigo=d.codigo) }}#novo-gancho">{{ icone('mais', 'ic mini') }} Gancho</a>
+    </div>
+  </section>
+  {% endfor %}
+
+  {# ---- equipe e continuidade ---- #}
+  <div class="vg-bloco vg-equipe">{{ quadro_equipe(equipe, admin=True) }}</div>
+
+  <section class="vg-bloco vg-continuidade" aria-labelledby="vg-cont-t">
+    <div class="vg-bloco-cab"><h2 id="vg-cont-t">Continuidade</h2>
+      <a class="vg-link" href="{{ url_for('configuracoes') }}#continuidade">Configurações {{ icone('seta', 'ic mini vg-seta') }}</a></div>
+    {% if backup.ultimo_erro %}<span class="vg-etq vg-etq-erro">Backup com erro</span>
+    {% elif backup_atrasado %}<span class="vg-etq vg-etq-aviso">Backup atrasado</span>
+    {% elif backup.ultimo_ok %}<span class="vg-etq vg-etq-ok">Backup em dia</span>
+    {% else %}<span class="vg-etq">Sem backup configurado</span>{% endif %}
+    <dl class="vg-lista-def">
+      <div><dt>Último backup</dt><dd class="vg-num">{{ (backup.ultimo_ok | data_br) if backup.ultimo_ok else '–' }}</dd></div>
+      {% if backup.destino %}<div><dt>Destino</dt><dd class="caminho">{{ backup.destino }}</dd></div>{% endif %}
+    </dl>
+  </section>
+
+  {# ---- atividade e senhas (exclusivo Admin) ---- #}
+  <section class="vg-bloco vg-log" aria-labelledby="vg-log-t">
+    <div class="vg-bloco-cab"><h2 id="vg-log-t">Atividade recente</h2>
+      <a class="vg-link" href="{{ url_for('acessos') }}">Log completo {{ icone('seta', 'ic mini vg-seta') }}</a></div>
+    <ul class="vg-atividade">
+    {% for r in recentes %}
+      <li><time class="vg-num" title="{{ r.data_hora | data_br }}">{{ r.data_hora[11:16] }}</time>
+        <span class="vg-ativ-quem">{{ usuario_log(r) }}</span>
+        <span class="vg-ativ-o-que">{% if r.evento in ('LOGIN_FALHA', 'LOGIN_BLOQUEADO', 'ACESSO_NEGADO') %}<span class="etq etq-{{ r.evento }}">{{ acao_log(r) }}</span>{% else %}{{ acao_log(r) }}{% endif %}</span></li>
+    {% else %}<li class="vg-vazio">Nenhum registro.</li>{% endfor %}
+    </ul>
+  </section>
+
+  <section class="vg-bloco vg-senhas bloco-senhas" aria-labelledby="vg-senhas-t">
+    <div class="vg-bloco-cab"><h2 id="vg-senhas-t">Senhas <small>exclusivo Admin</small></h2>
+      <a class="vg-link" href="{{ url_for('senhas') }}">Gerenciar {{ icone('seta', 'ic mini vg-seta') }}</a></div>
+    <div class="tabela-rolagem"><table class="tabela-limpa">
+      <thead><tr><th>Usuário</th><th>Senha</th><th></th></tr></thead>
+      <tbody>
+      {% for u in usuarios %}
+        <tr><td>{{ rotulo_usuario(u.nome, u.dep_sigla or 'Admin') }}</td>
+          <td><div class="celula-senha">{{ senha_olho(u) }}
+            {% if u.trocar_senha %}<span class="etq etq-SENHA_REDEFINIDA">temporária</span>{% endif %}</div></td>
+          <td class="sem-quebra">{% if u.id != usuario.id %}
+            <a class="botao pequeno" href="{{ url_for('senhas', confirmar=u.id) }}">Alterar</a>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p class="vg-rodape">{{ icone('cadeado', 'ic mini') }} Cada consulta de senha fica registrada no log.</p>
+  </section>
+</div>
+</div>
+{% endblock %}

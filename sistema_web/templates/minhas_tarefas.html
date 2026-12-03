@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_tarefas.html" import tabela_tarefas with context %}
+{% block titulo %}Minhas tarefas{% endblock %}
+{% block conteudo %}
+{% from "_pendencias_fiscal.html" import resumo with context %}
+<div class="titulo-linha">
+  <h1>Minhas tarefas</h1>
+  {% if usuario.departamento %}<a class="botao secundario pequeno" href="{{ url_for('tarefas_setor', dep=usuario.departamento) }}">Tarefas do setor</a>{% endif %}
+</div>
+{% set total = caixas.devolvidas | length + caixas.atrasadas | length + caixas.hoje | length + caixas.semana | length + caixas.depois | length %}
+{% set todas = total + caixas.revisar | length + caixas.em_revisao | length %}
+{% set args_ordem = {} if ordem == 'prazo' else {'ordem': ordem} %}
+{% set args_ver = {'ver': ver} if ver else {} %}
+
+{# resumo: cada indicador com tarefas é um filtro rápido #}
+<div class="cartoes cartoes-minhas">
+  {% for chave, rotulo, alerta in [('devolvidas', 'Devolvidas para você', True), ('atrasadas', 'Atrasadas', True),
+      ('hoje', 'Vencem hoje', False), ('semana', 'Próximos 7 dias', False), ('revisar', 'Aguardando revisão no setor', False)] %}
+  {% set n = caixas[chave] | length %}
+  {% if n %}<a class="cartao cartao-link {{ 'cartao-alerta' if alerta }} {{ 'cartao-ativo' if ver == chave }}"
+     href="{{ url_for('minhas_tarefas', ver=chave, **args_ordem) }}" {{ 'aria-current=true' if ver == chave }}><div class="rotulo">{{ rotulo }}</div><div class="numero">{{ n }}</div></a>
+  {% else %}<div class="cartao cartao-zero"><div class="rotulo">{{ rotulo }}</div><div class="numero">0</div></div>{% endif %}
+  {% endfor %}
+</div>
+
+{{ resumo(pend_minhas, 'Pendências Contábil × Fiscal com você') }}
+
+{% if todas %}
+<nav class="filtros-rapidos" aria-label="Filtros rápidos">
+  <span class="rotulo-filtro">Mostrar:</span>
+  <a class="chip {{ 'chip-ativo' if not ver }}" href="{{ url_for('minhas_tarefas', **args_ordem) }}" {{ 'aria-current=true' if not ver }}>Todas · {{ todas }}</a>
+  {% for chave, rotulo, titulo, alerta in filtros %}{% set n = caixas[chave] | length %}
+  {% if n %}<a class="chip {{ 'chip-ativo' if ver == chave }} {{ 'chip-alerta' if alerta }}" href="{{ url_for('minhas_tarefas', ver=chave, **args_ordem) }}" {{ 'aria-current=true' if ver == chave }}>{{ rotulo }} · {{ n }}</a>
+  {% else %}<span class="chip chip-vazio">{{ rotulo }} · 0</span>{% endif %}
+  {% endfor %}
+  <span class="ordenar"><span class="rotulo-filtro">Ordenar por:</span>
+  {% for k, o in ordens.items() %}<a class="chip {{ 'chip-ativo' if ordem == k }}" href="{{ url_for('minhas_tarefas', **dict(args_ver, **({} if k == 'prazo' else {'ordem': k}))) }}" {{ 'aria-current=true' if ordem == k }}>{{ o[0] }}</a>{% endfor %}</span>
+</nav>
+{% endif %}
+
+{% if not todas %}
+<div class="bloco"><p class="vazio">Nenhuma tarefa com você agora. As tarefas são geradas por competência a partir das obrigações
+  cadastradas e chegam pela sua carteira de empresas.</p></div>
+{% endif %}
+
+{% for chave, rotulo, titulo, alerta in filtros %}
+{% if caixas[chave] and (not ver or ver == chave) %}
+<section class="bloco" id="{{ chave }}">
+  <h2 id="fila-{{ chave }}">{{ titulo }} <span class="contador">{{ caixas[chave] | length }}</span></h2>
+  {{ tabela_tarefas(caixas[chave], mostrar_setor=admin, mostrar_resp=chave in ('revisar', 'em_revisao'), fila=chave) }}
+</section>
+{% endif %}
+{% endfor %}
+{% if ver and not caixas[ver] %}
+<div class="bloco"><p class="vazio">Nada neste filtro agora. <a href="{{ url_for('minhas_tarefas', **args_ordem) }}">Ver todas</a></p></div>
+{% endif %}
+{% endblock %}

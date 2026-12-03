@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titulo %}Conferência {{ comp[5:] }}/{{ comp[:4] }}{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Conferência {{ comp[5:] }}/{{ comp[:4] }}{% if info %} · versão {{ info.versao }}{% endif %}</h1>
+  <div class="acoes sem-margem">
+    <a class="botao" href="{{ url_for('conferencia_pdf', eid=exe.id, comp=comp) }}">Baixar PDF</a>
+    <a class="botao secundario" href="{{ url_for('conferencia_pdf', eid=exe.id, comp=comp, ver=1) }}" target="_blank" rel="noopener">Abrir PDF</a>
+    <a class="botao secundario" href="{{ url_for('ver_execucao', eid=exe.id) }}">Voltar à execução</a>
+  </div>
+</div>
+<p class="dica">{{ exe.cnpj | cnpj }} · Execução nº {{ '%06d' % exe.id }} · gerada por {{ exe.processado_por }} em {{ exe.concluido_em | data_br }}
+  {% if info and not info.vigente %} · <strong>versão substituída por uma mais nova</strong>{% endif %}</p>
+
+<nav class="abas" aria-label="Partes da conferência">
+  {% for chave, titulo in abas.items() %}
+    {% set t = conf.tabela(chave) %}
+    {% if chave == 'Resumo' or t %}
+    <a href="{{ url_for('ver_conferencia', eid=exe.id, comp=comp, aba=chave) }}" class="{{ 'ativo' if aba == chave }}">{{ titulo }}{% if t %} <span class="contador">{{ t.linhas | length }}</span>{% endif %}</a>
+    {% endif %}
+  {% endfor %}
+</nav>
+
+{% if aba == 'Resumo' %}
+  {% for s in conf.resumo %}
+  <div class="bloco">
+    {% if s.titulo %}<h2>{{ s.titulo | capitalize }}</h2>{% endif %}
+    <table class="tabela-resumo"><tbody>
+      {% for k, v, classe in s.itens %}
+      <tr><th scope="row">{{ k }}</th><td class="{{ 'cel-ok' if classe == 'ok' else 'cel-erro' if classe == 'divergente' }}">{{ v }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+  {% endfor %}
+{% elif tabela %}
+<div class="bloco">
+  <h2>{{ tabela.titulo }}</h2>
+  {% set i_status = tabela.coluna('STATUS') %}{% set i_destino = tabela.coluna('DESTINO') %}
+  <form method="get" action="{{ url_for('ver_conferencia', eid=exe.id, comp=comp) }}" class="filtros">
+    <input type="hidden" name="aba" value="{{ aba }}">
+    {% if i_destino is not none %}
+    <div><label for="destino">Destino</label><select id="destino" name="destino">
+      <option value="">Todos</option>
+      {% for d in ('IMPORTAR', 'SEGREGADO') %}<option {{ 'selected' if filtros.destino == d }}>{{ d }}</option>{% endfor %}
+    </select></div>
+    {% endif %}
+    {% if i_status is not none %}
+    <div><label for="status">Status da conta</label><select id="status" name="status">
+      <option value="">Todos</option>
+      {% for s in ('OK', 'REVISAR', 'PENDENTE') %}<option {{ 'selected' if filtros.status == s }}>{{ s }}</option>{% endfor %}
+    </select></div>
+    {% endif %}
+    <div><label for="busca">Procurar</label><input type="text" id="busca" name="busca" value="{{ filtros.busca }}" placeholder="fornecedor, NF, conta..."></div>
+    <div class="acoes"><button class="botao" type="submit">Filtrar</button>
+      <a class="botao secundario" href="{{ url_for('ver_conferencia', eid=exe.id, comp=comp, aba=aba) }}">Limpar</a></div>
+  </form>
+  <p class="dica">{{ linhas | length }} de {{ tabela.linhas | length }} registro(s).</p>
+  <div class="tabela-rolagem tabela-alta"><table class="tabela-compacta">
+    <thead><tr>{% for c in tabela.cabecalho %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for ln in linhas %}
+      <tr>{% for v in ln %}
+        {% set i = loop.index0 %}
+        <td class="{{ 'num' if tabela.moeda[i] }}{% if i == i_status %} cel-{{ v | lower }}{% elif i == i_destino %} cel-{{ 'ok' if v == 'IMPORTAR' else 'neutro' }}{% endif %}">{{ v }}</td>
+      {% endfor %}</tr>
+    {% else %}
+      <tr><td colspan="{{ tabela.cabecalho | length }}" class="vazio">Nenhum registro.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+{% endblock %}

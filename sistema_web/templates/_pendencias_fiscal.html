@@ -1,0 +1,96 @@
+{# Pendência "Aguardando Fiscal" (03/12/2026). Peças comuns: quadro, tarefa (Contábil e Fechamento Fiscal), ficha,
+   painel do setor e Minhas tarefas. Sem script embutido (CSP): ações em <details class="popover">. #}
+{% macro selo(p) -%}
+<span class="etq pend-selo pend-{{ p.situacao }}">{{ p.situacao_rotulo }}</span>
+{%- endmacro %}
+
+{% macro data_curta(txt) -%}{{ txt[8:10] }}/{{ txt[5:7] }} {{ txt[11:16] }}{%- endmacro %}
+
+{% macro acao(p, nome, rotulo, volta, fiscal, classe='secundario') %}
+{% set fid = 'pt-' ~ p.id ~ '-' ~ nome|lower ~ '-' ~ (volta or 'q') %}
+<details class="popover"><summary class="botao {{ classe }} pequeno">{{ rotulo }}</summary>
+  <div class="caixa-suspensa"><form method="post" action="{{ url_for('pendencia_cancelar' if nome == 'CANCELAR' else 'pendencia_responder', pid=p.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="acao" value="{{ nome }}">
+    <input type="hidden" name="volta" value="{{ volta }}">
+    {% if fiscal %}<input type="hidden" name="tarefa_fiscal" value="{{ fiscal }}">{% endif %}
+    {% if situacao is defined %}<input type="hidden" name="situacao" value="{{ situacao }}">{% endif %}
+    <label for="{{ fid }}">{{ {'LIBERAR': 'Comentário para o Contábil (opcional)', 'RECUSAR': 'Motivo da recusa (obrigatório)',
+                             'CANCELAR': 'Motivo do cancelamento (obrigatório)'}[nome] }}</label>
+    <textarea id="{{ fid }}" name="texto" rows="3" maxlength="1000" {% if nome != 'LIBERAR' %}required minlength="5"{% endif %}
+      placeholder="{{ 'ex.: notas reprocessadas, pode seguir' if nome == 'LIBERAR' else ('ex.: isso é com o DP' if nome == 'RECUSAR' else 'ex.: resolvido por outro caminho') }}"></textarea>
+    <p class="dica sem-margem">{{ 'Destrava a etapa e avisa o Contábil (sino e Chat).' if nome != 'CANCELAR' else 'Destrava a etapa e avisa o Fiscal (sino e Chat).' }}</p>
+    <button class="botao {{ 'botao-perigo' if nome == 'RECUSAR' else '' }} pequeno espaco-acima" type="submit">{{ rotulo }}</button>
+  </form></div>
+</details>
+{% endmacro %}
+
+{% macro acoes(p, volta='', fiscal='') %}
+{% set resp, canc = pode_responder_p(p), pode_cancelar_p(p) %}
+{% if resp or canc %}<div class="pend-acoes">
+  {% if resp %}{{ acao(p, 'LIBERAR', 'Liberar', volta, fiscal, '') }}{{ acao(p, 'RECUSAR', 'Recusar', volta, fiscal) }}{% endif %}
+  {% if canc %}{{ acao(p, 'CANCELAR', 'Cancelar pendência', volta, fiscal) }}{% endif %}
+</div>{% endif %}
+{% endmacro %}
+
+{% macro encerramento(p) -%}
+{% if p.situacao != 'ABERTA' %}<p class="pend-resposta">{{ {'LIBERADA': 'Liberada', 'RECUSADA': 'Recusada', 'CANCELADA': 'Cancelada'}[p.situacao] }}
+  por <strong>{{ p.resolvida_por | pessoa }}</strong> em {{ data_curta(p.resolvida_em) }}{% if p.resposta %}: <em>{{ p.resposta }}</em>{% endif %}</p>{% endif %}
+{%- endmacro %}
+
+{# cartão completo: quadro, ficha e Fechamento Fiscal #}
+{% macro cartao(p, volta='', fiscal='', com_empresa=True) %}
+<article id="pend-{{ p.id }}" class="pend pend-borda-{{ p.situacao }}">
+  <div class="pend-topo">
+    {% if com_empresa %}<strong class="pend-empresa">{{ p.empresa_rotulo }}</strong>{% endif %}
+    <span class="dica sem-margem">{{ comp_br(p.competencia) }}</span>
+    {{ selo(p) }}
+  </div>
+  <p class="pend-meta">Etapa <strong>{{ p.etapa_nome }}</strong> · {{ p.obrigacao }} · pedido por {{ p.solicitante | pessoa }} em {{ data_curta(p.aberta_em) }}
+    {% if p.situacao == 'ABERTA' %} · com <strong class="{{ 'texto-erro' if not p.fiscal_id }}">{{ p.com_quem }}</strong>{% endif %}</p>
+  <p class="pend-descricao">{{ p.descricao }}</p>
+  {{ encerramento(p) }}
+  {{ acoes(p, volta, fiscal) }}
+  {% if acoes_ev is defined %}<details class="pend-historico"><summary class="dica">Histórico</summary><ol>
+    {% for ev in pend_eventos(p.id) %}<li><span class="dica">{{ ev.data_hora | data_br }}</span> <strong>{{ ev.usuario | pessoa }}</strong> · {{ acoes_ev[ev.acao] }}{% if ev.texto %}: <em>{{ ev.texto }}</em>{% endif %}</li>{% endfor %}
+  </ol></details>{% endif %}
+</article>
+{% endmacro %}
+
+{# dentro da etapa da tarefa do Contábil #}
+{% macro na_etapa(p) %}
+<div class="pend pend-etapa pend-borda-ABERTA" id="pend-{{ p.id }}">
+  <div class="pend-topo">{{ selo(p) }}<span class="dica sem-margem">com <strong class="{{ 'texto-erro' if not p.fiscal_id }}">{{ p.com_quem }}</strong> · pedido por {{ p.solicitante | pessoa }} em {{ data_curta(p.aberta_em) }}</span></div>
+  <p class="pend-descricao">{{ p.descricao }}</p>
+  <p class="dica sem-margem">A etapa fica travada até o Fiscal liberar ou recusar, ou até a pendência ser cancelada.</p>
+  {{ acoes(p, 'tarefa') }}
+</div>
+{% endmacro %}
+
+{# lista curta: painel do setor e Minhas tarefas #}
+{% macro resumo(lista, titulo='Pendências Contábil × Fiscal', id_secao='pendencias-fiscal') %}
+{% if lista %}<section class="bloco bloco-compacto" id="{{ id_secao }}">
+  <div class="titulo-linha"><h2>{{ titulo }} <small>{{ lista | length }} aberta{{ 's' if lista | length > 1 }}</small></h2>
+    <a class="botao secundario pequeno" href="{{ url_for('pendencias_fiscal_tela') }}">Abrir quadro</a></div>
+  <ul class="pend-lista">
+  {% for p in lista[:8] %}<li><a href="{{ url_for('pendencias_fiscal_tela') }}#pend-{{ p.id }}"><strong>{{ p.empresa_rotulo }}</strong></a>
+    <span class="dica sem-margem">{{ comp_br(p.competencia) }} · etapa {{ p.etapa_nome }} · pedido por {{ p.solicitante | pessoa }} · com <span class="{{ 'texto-erro' if not p.fiscal_id }}">{{ p.com_quem }}</span></span>
+    <span class="pend-trecho">{{ p.descricao | truncate(140) }}</span></li>{% endfor %}
+  </ul>
+  {% if lista | length > 8 %}<p class="dica sem-margem">e mais {{ lista | length - 8 }} no quadro.</p>{% endif %}
+</section>{% endif %}
+{% endmacro %}
+
+{# bloco com abertas em destaque e encerradas recolhidas: ficha e Fechamento Fiscal #}
+{% macro bloco(lista, titulo, id_secao, volta, fiscal='', com_empresa=True, dica='') %}
+{% set abertas = lista | selectattr('situacao', 'equalto', 'ABERTA') | list %}
+{% set encerradas = lista | rejectattr('situacao', 'equalto', 'ABERTA') | list %}
+<section class="bloco" id="{{ id_secao }}">
+  <div class="titulo-linha"><h2>{{ titulo }} <small>{{ abertas | length }} aberta{{ 's' if abertas | length != 1 }}{% if encerradas %} · {{ encerradas | length }} encerrada{{ 's' if encerradas | length != 1 }}{% endif %}</small></h2>
+    <a class="botao secundario pequeno" href="{{ url_for('pendencias_fiscal_tela') }}">Quadro de pendências</a></div>
+  {% if dica %}<p class="dica">{{ dica }}</p>{% endif %}
+  {% for p in abertas %}{{ cartao(p, volta, fiscal, com_empresa) }}{% else %}<p class="vazio">Nenhuma pendência aberta.</p>{% endfor %}
+  {% if encerradas %}<details class="espaco-acima"><summary class="dica">Encerradas ({{ encerradas | length }})</summary>
+    {% for p in encerradas %}{{ cartao(p, volta, fiscal, com_empresa) }}{% endfor %}</details>{% endif %}
+</section>
+{% endmacro %}

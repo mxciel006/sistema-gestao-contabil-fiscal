@@ -1,0 +1,26 @@
+<section class="calc calc-planilha danfe-lote" id="calc-danfe" data-calc="danfe" {% if aba != 'danfe' %}hidden{% endif %}
+ data-analisar="{{ url_for('danfe_analisar') }}" data-zip="{{ url_for('danfe_baixar', formato='zip') }}"
+ data-pdf="{{ url_for('danfe_baixar', formato='pdf') }}" data-csrf="{{ csrf_token() }}">
+  <div class="cp-topo"><div><h2>DANFE em lote</h2><p class="dica">XML de NF-e (55) ou NFC-e (65) → DANFE em PDF · gerado na hora, nada fica guardado</p></div>
+    <button type="button" class="botao secundario" data-danfe="limpar">Limpar</button></div>
+  <div class="cp-parametros">
+    <label>XMLs das notas ou um .zip<input type="file" data-danfe="arquivos" accept=".xml,.zip" multiple></label>
+    <div class="acoes"><button type="button" class="botao" data-danfe="conferir">Conferir XMLs</button></div>
+  </div>
+  <p class="dica">Limites: {{ danfe_limites.notas }} notas e {{ danfe_limites.itens }} itens somados por lote, 30 MB por envio, 2 MB por XML.
+    Para marcar uma nota como CANCELADA, envie junto o XML do evento de cancelamento. Eventos de carta de correção não mudam o DANFE.</p>
+  <p role="status" aria-live="polite" data-danfe="mensagem"></p>
+  <div data-danfe="resultado" hidden>
+    <div class="kpis cp-kpis" data-danfe="kpis"></div>
+    <div class="acoes">
+      <button type="button" class="botao" data-danfe="zip">Baixar ZIP (um PDF por nota)</button>
+      <button type="button" class="botao secundario" data-danfe="pdf">Baixar PDF único</button>
+    </div>
+    <p class="dica">O ZIP traz também o Relatorio_DANFE.txt com avisos e notas não geradas. Cada PDF tem a chave de acesso como nome.</p>
+    <div class="tabela-rolagem"><table><thead><tr><th>Modelo / número</th><th>Chave de acesso</th><th>Emissão</th><th>Emitente</th>
+      <th>Destinatário</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody data-danfe="linhas"></tbody></table></div>
+    <details data-danfe="recusados-box" hidden><summary data-danfe="recusados-titulo">Não geradas</summary>
+      <div class="tabela-rolagem"><table><thead><tr><th>Arquivo</th><th>Chave</th><th>Motivo</th></tr></thead><tbody data-danfe="recusados"></tbody></table></div></details>
+    <details data-danfe="ignorados-box" hidden><summary data-danfe="ignorados-titulo">Ignorados</summary><ul data-danfe="ignorados"></ul></details>
+  </div>
+</section>

@@ -1,0 +1,19 @@
+{% extends "_entrada.html" %}
+{% block titulo %}Primeiro uso{% endblock %}
+{% block subtitulo %}Primeiro uso · crie o Administrador{% endblock %}
+{% block caixa %}
+<p class="dica">O Admin vê todos os departamentos, cria os usuários dos colaboradores e gera senhas temporárias.
+  Se a senha do Admin for esquecida, rode o Redefinir_Senha.bat neste PC.</p>
+<form method="post" action="{{ url_for('configurar') }}" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label for="nome">Seu nome</label>
+  <input type="text" id="nome" name="nome" value="{{ form.nome }}" maxlength="60" required autofocus>
+  <label for="login">Usuário de acesso</label>
+  <input type="text" id="login" name="login" value="{{ form.login }}" maxlength="30" required autocapitalize="none">
+  <label for="senha">Senha (mínimo de {{ minimo }} caracteres)</label>
+  <input type="password" id="senha" name="senha" minlength="{{ minimo }}" required autocomplete="new-password">
+  <label for="confirmacao">Repita a senha</label>
+  <input type="password" id="confirmacao" name="confirmacao" minlength="{{ minimo }}" required autocomplete="new-password">
+  <button class="botao largo" type="submit">Criar Administrador</button>
+</form>
+{% endblock %}

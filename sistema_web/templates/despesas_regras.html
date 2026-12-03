@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Conciliação de Despesas · regras de histórico{% endblock %}
+{% block conteudo %}
+<h1>Regras de histórico <small>De-Para de abreviações</small></h1>
+<div class="grade-2">
+  <section class="bloco">
+    <h2>Nova regra</h2>
+    <form method="post" action="{{ url_for('despesas_regras') }}" class="grade-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div class="largo"><label for="termo">Termo no histórico</label><input type="text" id="termo" name="termo" maxlength="80" required placeholder="ex.: PGTO TAR BCO"></div>
+      <div><label for="categoria">Categoria</label><input type="text" id="categoria" name="categoria" maxlength="60" required placeholder="ex.: Tarifas bancárias"></div>
+      <div><label for="descricao">Descrição padronizada</label><input type="text" id="descricao" name="descricao" maxlength="120" required placeholder="ex.: Pagamento de tarifa bancária"></div>
+      <div class="largo acoes"><button class="botao" type="submit">Salvar regra</button></div>
+    </form>
+    <p class="dica">O termo é comparado sem acentos e sem diferença de maiúsculas, como palavra inteira. Quando mais de uma
+      regra servir, vale a de termo mais longo. As regras valem para os lançamentos e o movimento bancário importados
+      a partir de agora; para os já importados, use "Reaplicar".</p>
+  </section>
+  <section class="bloco">
+    <h2>Reaplicar numa competência</h2>
+    <form method="post" action="{{ url_for('despesas_regras_reaplicar') }}" class="acoes">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="cnpj" value="{{ cnpj }}">
+      <select name="competencia" required aria-label="Competência">{% for c in comps %}<option value="{{ c }}">{{ comp_br(c) }}</option>{% endfor %}</select>
+      <button class="botao secundario pequeno" type="submit" {{ 'disabled' if not comps }}>Reaplicar regras</button>
+    </form>
+    <p class="dica">Competência fechada não é alterada.</p>
+  </section>
+</div>
+<section class="bloco">
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Termo</th><th>Categoria</th><th>Descrição padronizada</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+    {% for r in regras %}
+      <tr class="{{ 'linha-inativa' if not r.ativa }}"><td><code class="caminho">{{ r.termo }}</code></td><td>{{ r.categoria }}</td><td>{{ r.descricao_padronizada }}</td>
+        <td>{{ 'Ativa' if r.ativa else 'Inativa' }}</td>
+        <td><form method="post" action="{{ url_for('despesas_regra_alternar', rid=r.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button class="botao secundario pequeno" type="submit">{{ 'Desativar' if r.ativa else 'Reativar' }}</button></form></td></tr>
+    {% else %}<tr><td colspan="5" class="vazio">Nenhuma regra cadastrada.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

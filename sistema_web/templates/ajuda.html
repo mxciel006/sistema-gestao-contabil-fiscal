@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Ajuda{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Ajuda · como usar o sistema</h1>
+  <a class="botao" href="{{ url_for('ajuda_pdf') }}">Baixar tutorial em PDF</a>
+</div>
+<div class="bloco">
+  <nav class="indice" aria-label="Índice">
+    {% for s in secoes %}<a href="#s{{ loop.index }}">{{ s.titulo }}</a>{% endfor %}
+  </nav>
+</div>
+{% for s in secoes %}
+<section class="bloco" id="s{{ loop.index }}">
+  <h2>{{ s.titulo }}</h2>
+  {% for tipo, conteudo in s.blocos %}
+    {% if tipo == 'p' %}<p>{{ conteudo }}</p>
+    {% elif tipo == 'nota' %}<div class="msg msg-aviso">{{ conteudo }}</div>
+    {% elif tipo == 'passos' %}<ol class="passos">{% for i in conteudo %}<li>{{ i }}</li>{% endfor %}</ol>
+    {% else %}<ul>{% for i in conteudo %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}

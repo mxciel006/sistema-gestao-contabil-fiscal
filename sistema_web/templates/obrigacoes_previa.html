@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Prévia das obrigações{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Prévia das obrigações <small>Dep. {{ deps[dep].nome }} · competência {{ comp_br(p.competencia) }}</small></h1>
+  <a class="botao secundario pequeno" href="{{ url_for('modelos_lista', departamento=dep) }}">← Obrigações</a>
+</div>
+<form method="get" class="acoes">
+  <input type="hidden" name="departamento" value="{{ dep }}">
+  <label for="competencia" class="sr">Competência</label>
+  <input type="month" id="competencia" name="competencia" value="{{ p.competencia }}">
+  <button class="botao secundario pequeno" type="submit">Ver outra competência</button>
+</form>
+<p class="dica">Nada é gravado: mostra as tarefas que cada obrigação geraria para as {{ p.empresas }} empresas ativas atendidas
+  pelo setor, com o vencimento legal e o prazo interno, <strong>inclusive das obrigações ainda inativas</strong>.
+  As tarefas só são criadas para obrigações ativas.</p>
+{% if p.sem_uf %}<div class="msg msg-aviso">{{ p.sem_uf | length }} empresa(s) sem UF: não recebem obrigações estaduais/municipais
+  ({% for e in p.sem_uf[:8] %}<a href="{{ url_for('empresa_ficha', cnpj=e.cnpj) }}#obrigacoes-fiscais">{{ e.apelido or e.nome }}</a>{{ ', ' if not loop.last }}{% endfor %}{{ '…' if p.sem_uf | length > 8 }}).</div>{% endif %}
+
+<section class="bloco">
+  <h2>Por obrigação</h2>
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Obrigação</th><th>Situação</th><th>Empresas</th></tr></thead>
+    <tbody>{% for x in p.por_modelo %}
+      <tr class="{{ 'linha-inativa' if not x.m.ativo or x.fora }}"><td><a href="#m{{ x.m.id }}">{{ x.m.nome }}</a>{% if x.m.a_confirmar %} <span class="etq st-t-CONFIRMAR">⚠</span>{% endif %}</td>
+        <td>{{ 'Ativa' if x.m.ativo else 'Inativa' }}{% if x.fora %} · fora desta competência (vigência/periodicidade){% endif %}</td>
+        <td>{{ x.qtd }}{% if x.fechamento %} <span class="dica">tarefa(s): 1 por empresa com pelo menos uma etapa</span>{% endif %}{% if x.qtd == 0 and not x.fora and x.m.exige %} <span class="dica">— nenhuma empresa marcada com "{{ caracteristicas[x.m.exige] }}"</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+
+{% for x in p.por_modelo if x.qtd and not x.fechamento %}
+<section class="bloco" id="m{{ x.m.id }}">
+  <h2>{{ x.m.nome }} <small>{{ x.qtd }} empresa(s)</small></h2>
+  <div class="tabela-rolagem quadro-log"><table class="tabela-limpa">
+    <thead><tr><th>Empresa</th><th>Regime</th><th>Local</th><th>Vencimento</th><th>Prazo interno</th><th>Por quê</th></tr></thead>
+    <tbody>{% for l in p.linhas if l.m.id == x.m.id %}
+      <tr><td><a href="{{ url_for('empresa_ficha', cnpj=l.empresa.cnpj) }}#obrigacoes-fiscais">{{ l.empresa.apelido or l.empresa.nome }}</a>{% if l.ja_existe %} <span class="dica">(tarefa já existe)</span>{% endif %}</td>
+        <td>{{ regimes.get(l.empresa.regime, '—').split(' (')[0] }}</td>
+        <td class="sem-quebra">{{ l.empresa.municipio or '—' }}/{{ l.empresa.uf or '—' }}</td>
+        <td class="sem-quebra">{% if l.vencimento %}{{ l.vencimento[8:10] }}/{{ l.vencimento[5:7] }}/{{ l.vencimento[:4] }}{% else %}sem prazo{% endif %}</td>
+        <td class="sem-quebra">{% if l.prazo %}{{ l.prazo[8:10] }}/{{ l.prazo[5:7] }}/{{ l.prazo[:4] }}{% endif %}</td>
+        <td class="dica">{{ l.motivo }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endfor %}
+{% endblock %}

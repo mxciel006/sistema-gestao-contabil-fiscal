@@ -1,0 +1,290 @@
+{% extends "base.html" %}
+{% block titulo %}{{ e.apelido or e.nome }}{% endblock %}
+{% block conteudo %}
+{% from "_pendencias_fiscal.html" import bloco as bloco_pend with context %}
+{% import "_bancos_extrato.html" as bx with context %}
+<div class="titulo-linha">
+  <h1>{{ e.apelido or e.nome }} {% if e.filial %}<span class="etq">filial</span>{% endif %}{% if not e.ativa %} <span class="etq etq-LOGIN_FALHA">desativada</span>{% endif %}</h1>
+  <a class="botao secundario pequeno" href="{{ retorno(url_for('empresas_lista')) }}">{{ '← Voltar à lista filtrada' if request.args.de else '← Voltar às empresas' }}</a>
+</div>
+{% if not e.ativa %}
+<div class="msg msg-aviso" id="situacao">
+  <strong>Empresa desativada</strong>{% if e.desativada_em %} em {{ e.desativada_em | data_br }}{% endif %}{% if e.desativada_por %} por {{ e.desativada_por | pessoa }}{% endif %}.
+  {% if e.motivo_desativacao %}Motivo: {{ e.motivo_desativacao }}.{% endif %}
+  Não aparece nas listas de trabalho, não gera tarefas e as tarefas abertas foram arquivadas. Esta ficha é só para consulta do histórico.
+  {% if admin %}
+  <details class="popover popover-inline"><summary class="botao secundario pequeno">Reativar</summary>
+    <div class="caixa-suspensa"><form method="post" action="{{ url_for('empresa_reativar', cnpj=e.cnpj) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <p class="dica sem-margem">Reativar {{ e.apelido or e.nome }}? As tarefas arquivadas na desativação voltam às listas (com os prazos
+        originais) e a competência em trabalho é completada.</p>
+      <button class="botao pequeno espaco-acima" type="submit">Confirmar reativação</button></form></div></details>
+  {% endif %}
+</div>
+{% endif %}
+<div class="cartoes">
+  <div class="cartao"><div class="rotulo">Razão social</div><div><strong>{{ e.nome }}</strong></div>
+    <div class="dica">{{ 'CNPJ' if documento[:18] | length == 18 and '/' in documento else 'Documento' }} {{ documento }}{% if e.codigo %} · código ERP {{ e.codigo }}{% endif %}</div></div>
+  <div class="cartao"><div class="rotulo">Regime</div><div><strong>{{ regimes.get(e.regime, 'Não informado') }}</strong></div>
+    <div class="dica">IE {{ e.ie or '—' }} · CNAE {{ e.cnae or '—' }}</div></div>
+  <div class="cartao"><div class="rotulo">Módulos no ERP</div><div class="dica">{{ e.modulos or '—' }}</div></div>
+</div>
+{% if matriz %}
+<p class="dica">Mesmo grupo (raiz do CNPJ): {% for m in matriz %}<a href="{{ url_for('empresa_ficha', cnpj=m.cnpj) }}">{{ m.nome }} ({{ doc_fmt(m.cnpj) }})</a>{{ ', ' if not loop.last }}{% endfor %}</p>
+{% endif %}
+
+<section class="bloco">
+  <h2>Carteira (responsável fixo por setor)</h2>
+  <div class="grade-resumo">
+  {% for k, (campo, _m) in setores.items() %}
+    <div class="cartao cartao-resumo cor-{{ deps[k].cor }}">
+      <div class="rotulo">Dep. {{ deps[k].nome }}</div>
+      {% if not e[campo] %}<p class="dica">Este setor não atende a empresa.</p>
+      {% else %}
+      <div><strong>{{ e.responsaveis[k].nome if e.responsaveis.get(k) else 'Sem responsável' }}</strong></div>
+      {% if k in coordena and e.ativa %}
+      <form method="post" action="{{ url_for('carteira_atribuir') }}" class="acoes">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="empresas" value="{{ e.cnpj }}">
+        <input type="hidden" name="departamento" value="{{ k }}">
+        <input type="hidden" name="voltar" value="{{ url_for('empresa_ficha', cnpj=e.cnpj, de=request.args.de) }}">
+        <select name="usuario_id" aria-label="Responsável {{ deps[k].nome }}">
+          <option value="">— sem responsável —</option>
+          {% for p in pessoas[k] %}<option value="{{ p.id }}" {{ 'selected' if e.responsaveis.get(k) and e.responsaveis[k].id == p.id }}>{{ p.nome }}</option>{% endfor %}
+        </select>
+        <button class="botao pequeno" type="submit">Salvar</button>
+      </form>
+      {% endif %}
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</section>
+
+{% if admin %}
+<section class="bloco">
+  <h2>Ficha</h2>
+  <form method="post" action="{{ url_for('empresa_salvar', cnpj=e.cnpj) }}" class="grade-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div><label for="regime">Regime tributário</label>
+      <select id="regime" name="regime"><option value="">Não informado</option>
+        {% for k, v in regimes.items() %}<option value="{{ k }}" {{ 'selected' if e.regime == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div><label>Setores que atendem</label>
+      {% for k, (campo, _m) in setores.items() %}<label class="opcao"><input type="checkbox" name="setor_{{ k }}" value="1" {{ 'checked' if e[campo] }}> {{ deps[k].nome }}</label>{% endfor %}</div>
+    <div class="largo acoes"><button class="botao" type="submit">Salvar ficha</button>
+      <span class="dica">Desmarcar um setor tira o responsável desse setor (fica no histórico).</span></div>
+  </form>
+  {% if e.ativa %}
+  <div class="acoes espaco-acima">
+    <details class="popover popover-inline"><summary class="botao botao-perigo pequeno">Desativar empresa</summary>
+      <div class="caixa-suspensa"><form method="post" action="{{ url_for('empresa_desativar', cnpj=e.cnpj) }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <p class="dica sem-margem">Desativar {{ e.apelido or e.nome }} (cliente encerrado)? Some de todas as telas de trabalho, deixa de
+          gerar tarefas e as tarefas abertas são arquivadas. Nada é apagado; dá para reativar pela aba Desativadas.</p>
+        <label for="motivo-des">Motivo (opcional)</label>
+        <input type="text" id="motivo-des" name="motivo" maxlength="300" placeholder="Ex.: encerrou o contrato em 11/2026">
+        <button class="botao botao-perigo pequeno espaco-acima" type="submit">Confirmar desativação</button></form></div></details>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if pend_ficha %}{{ bloco_pend(pend_ficha, 'Pendências Contábil × Fiscal', 'pendencias-fiscal', 'empresa', com_empresa=False) }}{% endif %}
+
+{% if ve_bancos %}
+<section class="bloco" id="bancos">
+  {% set ativos = bancos_l | selectattr('ativo') | list %}{% set encerradas = bancos_l | rejectattr('ativo') | list %}
+  <div class="titulo-linha"><h2>Contas bancárias <small>{{ ativos | length }} ativa{{ 's' if ativos | length != 1 }} · conferidas uma a uma na etapa "Importação de extrato"</small></h2></div>
+  {% if ativos %}<div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Conta</th><th>Banco</th><th>Agência/conta</th><th>Conta contábil</th><th>Desde</th>{% if pode_bancos %}<th><span class="sr">Ações</span></th>{% endif %}</tr></thead>
+    <tbody>{% for b in ativos %}<tr>
+      <td><strong>{{ b.nome }}</strong></td><td>{{ b.banco or '–' }}</td><td>{{ b.agencia_conta or '–' }}</td><td>{{ b.conta_contabil or '–' }}</td>
+      <td class="dica">{{ b.criado_em | data_br }} · {{ b.criado_por | pessoa }}</td>
+      {% if pode_bancos %}<td><div class="acoes-linha-icones">
+        <details class="popover"><summary class="botao-icone-linha" title="Editar" aria-label="Editar {{ b.nome }}">✎</summary>
+          <div class="caixa-suspensa"><form method="post" action="{{ url_for('empresa_banco_salvar', cnpj=e.cnpj) }}" class="form-banco">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="banco_id" value="{{ b.id }}">
+            <label for="ed-nome-{{ b.id }}">Nome da conta</label><input type="text" id="ed-nome-{{ b.id }}" name="nome" value="{{ b.nome }}" required minlength="2" maxlength="60">
+            <label for="ed-banco-{{ b.id }}">Banco</label><input type="text" id="ed-banco-{{ b.id }}" name="banco" value="{{ b.banco or '' }}" maxlength="60">
+            <label for="ed-ag-{{ b.id }}">Agência/conta</label><input type="text" id="ed-ag-{{ b.id }}" name="agencia_conta" value="{{ b.agencia_conta or '' }}" maxlength="40">
+            <label for="ed-cc-{{ b.id }}">Conta contábil</label><input type="text" id="ed-cc-{{ b.id }}" name="conta_contabil" value="{{ b.conta_contabil or '' }}" maxlength="12" inputmode="numeric">
+            <button class="botao pequeno espaco-acima" type="submit">Salvar</button></form></div></details>
+        {{ bx.encerrar(e.cnpj, b) }}</div></td>{% endif %}
+    </tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="vazio">Nenhuma conta bancária cadastrada. Sem contas, a etapa "Importação de extrato" conclui sem o controle por banco.</p>{% endif %}
+  {% if pode_bancos %}<div class="acoes">
+    {% if bancos_sug %}<details class="popover"><summary class="botao secundario pequeno">Sugestões do plano ({{ bancos_sug | length }})</summary>
+      <div class="caixa-suspensa">{{ bx.form_sugestoes(e.cnpj, bancos_sug) }}</div></details>{% endif %}
+    <details class="popover"><summary class="botao secundario pequeno">+ Conta bancária</summary>
+      <div class="caixa-suspensa">{{ bx.form_novo(e.cnpj, sufixo='-ficha') }}</div></details>
+  </div>{% endif %}
+  {% if encerradas %}<details class="espaco-acima"><summary class="dica">Encerradas ({{ encerradas | length }})</summary>
+    <ul class="pend-lista">{% for b in encerradas %}<li><span><strong>{{ b.nome }}</strong> <span class="dica sem-margem">encerrada em {{ b.encerrado_em | data_br }} por {{ b.encerrado_por | pessoa }}{% if b.motivo_encerramento %} · {{ b.motivo_encerramento }}{% endif %}</span></span>
+      {% if pode_bancos %}<form method="post" action="{{ url_for('empresa_banco_situacao', cnpj=e.cnpj, bid=b.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="acao" value="REATIVAR"><button class="botao secundario pequeno" type="submit">Reativar</button></form>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+  {% if bancos_hist %}<details class="espaco-acima"><summary class="dica">Histórico das contas ({{ bancos_hist | length }})</summary>
+    <ul class="linha-tempo">{% for h in bancos_hist %}<li><span class="dica">{{ h.data_hora | data_br }}</span> <strong>{{ h.usuario | pessoa }}</strong> ·
+      {{ {'INCLUIU': 'Incluiu', 'EDITOU': 'Editou', 'ENCERROU': 'Encerrou', 'REATIVOU': 'Reativou'}[h.acao] }} {{ h.nome }}{% if h.detalhe %}: <em>{{ h.detalhe }}</em>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+</section>
+{% endif %}
+
+<section class="bloco" id="obrigacoes-fiscais">
+  <div class="titulo-linha"><h2>Obrigações fiscais <small>competência {{ comp_br(comp_t) }}</small></h2>
+    {% if pode_perfil %}<a class="botao secundario pequeno" href="{{ url_for('modelos_lista', departamento='FISCAL') }}">Modelos do Fiscal</a>{% endif %}</div>
+  {% set cars_e = (e.caracteristicas or '').split(',') %}
+  {% if pode_perfil %}
+  <form method="post" action="{{ url_for('empresa_perfil_fiscal', cnpj=e.cnpj) }}" class="grade-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div><label for="pf_uf">UF</label><select id="pf_uf" name="uf"><option value="">—</option>{% for u in ufs %}<option {{ 'selected' if e.uf == u }}>{{ u }}</option>{% endfor %}</select></div>
+    <div><label for="pf_mun">Município</label><input type="text" id="pf_mun" name="municipio" maxlength="60" value="{{ e.municipio or '' }}"></div>
+    <div class="largo"><label>Características (definem quais obrigações a empresa recebe)</label>
+      {% for k, v in caracteristicas.items() %}<label class="opcao opcao-inline"><input type="checkbox" name="caracteristicas" value="{{ k }}" {{ 'checked' if k in cars_e }}> {{ v }}</label>{% endfor %}</div>
+    <div class="largo acoes"><button class="botao pequeno" type="submit">Salvar perfil fiscal</button>
+      <span class="dica">Só coordenadores do Fiscal e o Admin alteram. Vale para as tarefas geradas a partir de agora.</span></div>
+  </form>
+  {% else %}
+  <p class="dica">{{ e.municipio or 'Município não informado' }}/{{ e.uf or '—' }} ·
+    {% for k, v in caracteristicas.items() if k in cars_e %}{{ v }}{{ ', ' if not loop.last }}{% else %}sem características marcadas{% endfor %}</p>
+  {% endif %}
+  <div class="tabela-rolagem espaco-acima"><table class="tabela-limpa">
+    <thead><tr><th>Obrigação</th><th>Recebe?</th><th>Vencimento</th><th>Prazo interno</th>{% if pode_perfil %}<th>Ajuste nesta empresa</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for q in quadro_fiscal %}
+      {% set recebe = (q.ajuste and q.ajuste.modo == 'SEMPRE') or (q.perfil and not q.ajuste) %}
+      <tr class="{{ 'linha-inativa' if not q.gera }}">
+        <td><strong>{{ q.m.nome }}</strong>{% if q.m.a_confirmar %} <span class="etq st-t-CONFIRMAR" title="Prazo a confirmar">⚠</span>{% endif %}
+          {% if not q.m.ativo %} <span class="etq st-t-NSA">modelo inativo</span>{% endif %}</td>
+        <td>{% if q.ajuste %}<span class="etq {{ 'st-t-CONCLUIDA' if q.ajuste.modo == 'SEMPRE' else 'st-t-NSA' }}" title="{{ q.ajuste.motivo }} ({{ q.ajuste.por }})">{{ modos[q.ajuste.modo] }}</span>
+            {% elif q.perfil %}Sim, pelo perfil{% else %}<span class="dica">Não (fora do perfil)</span>{% endif %}</td>
+        <td class="sem-quebra">{% if q.vencimento and recebe %}{{ q.vencimento[8:10] }}/{{ q.vencimento[5:7] }}/{{ q.vencimento[:4] }}{% elif recebe and not q.na_competencia %}<span class="dica">fora desta competência</span>{% endif %}</td>
+        <td class="sem-quebra">{% if recebe and q.prazo and q.prazo != q.vencimento %}{{ q.prazo[8:10] }}/{{ q.prazo[5:7] }}{% endif %}</td>
+        {% if pode_perfil %}<td><details class="popover"><summary class="botao secundario pequeno">Ajustar</summary>
+          <div class="caixa-suspensa"><form method="post" action="{{ url_for('empresa_obrigacao_ajuste', cnpj=e.cnpj, mid=q.m.id) }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <label for="aj_modo_{{ q.m.id }}">Nesta empresa</label>
+            <select id="aj_modo_{{ q.m.id }}" name="modo">
+              <option value="PERFIL" {{ 'selected' if not q.ajuste }}>Seguir o perfil</option>
+              {% for k, v in modos.items() %}<option value="{{ k }}" {{ 'selected' if q.ajuste and q.ajuste.modo == k }}>{{ v }}</option>{% endfor %}</select>
+            <label for="aj_dia_{{ q.m.id }}">Dia próprio do vencimento (opcional, só com "Sempre gerar")</label>
+            <input type="number" id="aj_dia_{{ q.m.id }}" name="dia_proprio" min="1" max="31" value="{{ q.ajuste.dia_proprio if q.ajuste and q.ajuste.dia_proprio else '' }}">
+            <label for="aj_mot_{{ q.m.id }}">Motivo (obrigatório para sempre/nunca)</label>
+            <input type="text" id="aj_mot_{{ q.m.id }}" name="motivo" maxlength="300" value="{{ q.ajuste.motivo if q.ajuste else '' }}">
+            <button class="botao pequeno espaco-acima" type="submit">Salvar ajuste</button></form></div></details></td>{% endif %}
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="vazio">Nenhuma obrigação cadastrada no Fiscal.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if hist_ajustes %}<details class="espaco-acima"><summary class="dica">Histórico de ajustes ({{ hist_ajustes | length }})</summary>
+    <ul class="linha-tempo">{% for h in hist_ajustes %}<li><span class="dica">{{ h.em | data_br }}</span> <strong>{{ h.por | pessoa }}</strong> · {{ h.nome }}:
+      {{ 'seguir o perfil' if h.modo == 'PERFIL' else modos[h.modo] | lower }}{% if h.dia_proprio %} (dia {{ h.dia_proprio }}){% endif %}{% if h.motivo %} — <em>{{ h.motivo }}</em>{% endif %}</li>{% endfor %}</ul>
+  </details>{% endif %}
+</section>
+
+{% if pode_lucros %}
+{% set s_ed = (socios | selectattr('id', 'equalto', editar_socio) | first) if editar_socio else None %}
+<section class="bloco" id="socios">
+  <div class="titulo-linha"><h2>Sócios <small>para a distribuição de lucros e a EFD-Reinf ·
+    participações dos ativos somam <span class="{{ '' if (soma_socios - 100) | abs < 0.0001 else 'texto-erro' }}">{{ '%.2f' | format(soma_socios) }}%</span></small></h2>
+    <a class="botao secundario pequeno" href="{{ url_for('calculos', setor='contabil', aba='lucros', empresa=e.cnpj) }}">Distribuir lucros</a></div>
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Sócio</th><th>CPF/CNPJ</th><th>Tipo</th><th>Participação</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+    {% for s in socios %}
+      <tr class="{{ 'linha-inativa' if not s.ativo }} {{ 'linha-destaque' if editar_socio == s.id }}">
+        <td><strong>{{ s.nome }}</strong></td><td class="sem-quebra">{{ s.documento | cnpj if s.tipo == 'PJ' else (s.documento[:3] ~ '.' ~ s.documento[3:6] ~ '.' ~ s.documento[6:9] ~ '-' ~ s.documento[9:]) }}</td>
+        <td>{{ 'Pessoa física' if s.tipo == 'PF' else 'Pessoa jurídica' }}</td><td>{{ '%.2f' | format(s.participacao | float) }}%</td>
+        <td>{{ 'Ativo' if s.ativo else 'Inativo' }}</td>
+        <td><a class="botao secundario pequeno" href="{{ url_for('empresa_ficha', cnpj=e.cnpj, socio=s.id) }}#form-socio">Editar</a></td></tr>
+    {% else %}<tr><td colspan="6" class="vazio">Nenhum sócio cadastrado. A participação pode estar desatualizada: confira no contrato social.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <div class="grade-2 espaco-acima">
+    <form method="post" action="{{ url_for('socio_salvar', cnpj=e.cnpj) }}" class="grade-form" id="form-socio" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      {% if s_ed %}<input type="hidden" name="id" value="{{ s_ed.id }}">{% endif %}
+      <h3 class="largo">{{ 'Editar ' ~ s_ed.nome if s_ed else 'Novo sócio' }}</h3>
+      <div class="largo"><label for="s_nome">Nome</label><input type="text" id="s_nome" name="nome" maxlength="120" required value="{{ s_ed.nome if s_ed else '' }}"></div>
+      <div><label for="s_doc">CPF ou CNPJ</label><input type="text" id="s_doc" name="documento" maxlength="18" required inputmode="numeric" value="{{ s_ed.documento if s_ed else '' }}"></div>
+      <div><label for="s_part">Participação (%)</label><input type="text" id="s_part" name="participacao" inputmode="decimal" required value="{{ ('%.2f' | format(s_ed.participacao | float)).replace('.', ',') if s_ed else '' }}"></div>
+      {% if s_ed %}<div><label for="s_ativo">Situação</label><select id="s_ativo" name="ativo"><option value="1" {{ 'selected' if s_ed.ativo }}>Ativo</option><option value="0" {{ 'selected' if not s_ed.ativo }}>Inativo (saiu da sociedade)</option></select></div>{% endif %}
+      <div class="largo acoes"><button class="botao" type="submit">{{ 'Salvar sócio' if s_ed else 'Cadastrar sócio' }}</button>
+        {% if s_ed %}<a class="botao secundario" href="{{ url_for('empresa_ficha', cnpj=e.cnpj) }}#socios">Cancelar</a>{% endif %}</div>
+    </form>
+    <form method="post" action="{{ url_for('lucros_contas_salvar', cnpj=e.cnpj) }}" class="grade-form" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <h3 class="largo">Contas padrão da distribuição de lucros</h3>
+      {% for k, rotulo in rotulos_contas.items() %}
+      <div class="largo"><label for="c_{{ k }}">{{ rotulo }}</label><input type="text" id="c_{{ k }}" name="{{ k }}" inputmode="numeric" maxlength="10" value="{{ contas_lucros[k] }}" placeholder="código reduzido"></div>
+      {% endfor %}
+      <div class="largo acoes"><button class="botao secundario" type="submit">Salvar contas</button></div>
+      <p class="dica largo sem-margem">Ao exportar uma distribuição, as contas usadas viram a sugestão do mês seguinte.</p>
+    </form>
+  </div>
+</section>
+
+<section class="bloco" id="plano">
+  <h2>Plano de contas <small>{% if plano %}{{ plano.contas }} contas · carregado em {{ plano.carregado_em | data_br }} por {{ plano.por }} ({{ plano.arquivo }}){% else %}não carregado: as contas não são validadas na exportação{% endif %}</small></h2>
+  <form method="post" action="{{ url_for('plano_carregar', cnpj=e.cnpj) }}" enctype="multipart/form-data" class="acoes">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input class="campo-arquivo" type="file" name="balancete" accept=".xls,.xlsx,.csv,.txt" required>
+    <button class="botao pequeno" type="submit">{{ 'Atualizar plano' if plano else 'Carregar plano' }}</button>
+  </form>
+  <p class="dica">Exporte do ERP o balancete (com todas as contas) ou o plano de contas desta empresa, com as colunas Código e Classificação. Conta analítica = nenhuma outra conta começa com a mesma classificação.</p>
+</section>
+
+<section class="bloco" id="razao">
+  <h2>Razão do ERP <small>{% if razao %}{{ '{:,}'.format(razao.n).replace(',', '.') }} lançamentos de {{ razao.ini[8:10] }}/{{ razao.ini[5:7] }}/{{ razao.ini[:4] }} a {{ razao.fim[8:10] }}/{{ razao.fim[5:7] }}/{{ razao.fim[:4] }}{% else %}não carregado: a NF de Serviços não sugere a conta de despesa{% endif %}</small></h2>
+  <form method="post" action="{{ url_for('empresa_razao', cnpj=e.cnpj) }}" enctype="multipart/form-data" class="acoes">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input class="campo-arquivo" type="file" name="razao" accept=".xls,.xlsx" required aria-label="Arquivo do Razão">
+    <button class="botao pequeno" type="submit">{{ 'Atualizar Razão' if razao else 'Importar Razão' }}</button>
+  </form>
+  <p class="dica">Exporte do ERP o Razão desta empresa com todas as contas (de preferência os últimos 12 meses) e envie aqui. Ele fica guardado para esta empresa e serve para todos os lotes de NF de Serviços: a conta de despesa sugerida é a mais usada contra a conta do fornecedor. Reenviar não duplica; envie de novo a cada mês fechado para incluir fornecedores novos. O CNPJ do arquivo precisa ser o desta empresa.</p>
+</section>
+{% endif %}
+
+{% if tarefas_hist %}
+<section class="bloco" id="tarefas-historico">
+  <h2>Histórico de tarefas <small>{{ tarefas_hist | length }} tarefa(s), somente consulta</small></h2>
+  <div class="tabela-rolagem quadro-log"><table class="tabela-limpa">
+    <thead><tr><th>Competência</th><th>Setor</th><th>Obrigação</th><th>Situação</th><th>Com quem</th></tr></thead>
+    <tbody>
+    {% for t in tarefas_hist | sort(attribute='competencia', reverse=true) %}<tr>
+      <td class="sem-quebra">{{ comp_br(t.competencia) }}</td><td>{{ deps[t.departamento].sigla }}</td>
+      <td><a href="{{ url_for('tarefa_ver', tid=t.id) }}">{{ t.obrigacao }}</a></td>
+      <td><span class="etq st-t-{{ t.status }}">{{ status_t[t.status] }}</span>{% if t.arquivada_em %} <span class="etq">arquivada</span>{% endif %}</td>
+      <td>{{ t.com_quem }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{% if hist_situacao %}
+<section class="bloco">
+  <h2>Histórico de situação</h2>
+  <div class="tabela-rolagem quadro-log quadro-log-curto"><table class="tabela-limpa">
+    <thead><tr><th>Data</th><th>Ação</th><th>Motivo</th><th>Tarefas</th><th>Por</th></tr></thead>
+    <tbody>
+    {% for h in hist_situacao %}<tr><td class="sem-quebra">{{ h.data_hora | data_br }}</td>
+      <td>{{ 'Desativou' if h.acao == 'DESATIVOU' else 'Reativou' }}</td><td>{{ h.motivo or '—' }}</td>
+      <td class="num">{{ h.tarefas }} {{ 'arquivada(s)' if h.acao == 'DESATIVOU' else 'desarquivada(s)' }}</td><td>{{ h.por | pessoa }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+<section class="bloco">
+  <h2>Histórico da carteira</h2>
+  <div class="tabela-rolagem quadro-log quadro-log-curto"><table class="tabela-limpa">
+    <thead><tr><th>Data</th><th>Setor</th><th>De</th><th>Para</th><th>Por</th></tr></thead>
+    <tbody>
+    {% for h in historico %}<tr><td class="sem-quebra">{{ h.data_hora | data_br }}</td><td>{{ deps[h.departamento].sigla }}</td>
+      <td>{{ (h.de_usuario | pessoa) or '—' }}</td><td>{{ (h.para_usuario | pessoa) or '—' }}</td><td>{{ h.por | pessoa }}</td></tr>
+    {% else %}<tr><td colspan="5" class="vazio">Sem alterações.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

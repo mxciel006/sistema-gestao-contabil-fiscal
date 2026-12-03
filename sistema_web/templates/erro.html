@@ -1,0 +1,7 @@
+{% extends "_entrada.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block caixa %}
+<h2>{{ titulo }}</h2>
+<p>{{ mensagem }}</p>
+<a class="botao largo" href="{{ url_for('painel') }}">Voltar ao início</a>
+{% endblock %}

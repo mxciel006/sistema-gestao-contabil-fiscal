@@ -1,0 +1,45 @@
+/* Impressão / PDF da tela Cálculos (Contábil, Fiscal e DP), 01/12/2026.
+   - @page com margem zero: é o único jeito de o Edge/Chrome NÃO imprimir o próprio cabeçalho (data + título da aba) e
+     o rodapé (endereço); testado no Edge (com 4 mm ou 10 mm de margem o cabeçalho do navegador volta).
+   - O respiro da folha vem do padding do .conteudo, repetido em todas as páginas (box-decoration-break: clone).
+   - Cabeçalho próprio: data/hora à esquerda (preenchida no beforeprint por calculos.js) e "Cálculos" + logo oficial
+     (static/sgcf_logo_impressao.png = recorte da foto_logo.png, fundo branco) à direita. Só neste arquivo, carregado
+     apenas na tela Cálculos; nada muda na tela normal. */
+.calc-cab-impressao { display: none; }
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body { background: #fff !important; }
+  body { margin: 0 !important; }
+  .principal { margin: 0 !important; padding: 0 !important; }
+  .conteudo { padding: 10mm 12mm 12mm !important; margin: 0 !important; max-width: none !important;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .calc-cab-impressao { display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+    padding: 0 0 3mm; margin: 0 0 5mm; border-bottom: 1px solid #c9ced6; color: #333; font-size: 9pt; }
+  .calc-cab-marca { display: inline-flex; align-items: center; gap: 3mm; font-weight: 600; color: #1f2a44; }
+  .calc-cab-marca img { height: 32px; width: auto; display: block; }
+  .titulo-linha, .abas { display: none !important; }
+  /* papel branco: sempre as cores do tema claro (estilo.css [data-theme="light"]), mesmo com a tela no escuro */
+  :root, :root[data-theme] {
+    color-scheme: light; --fundo: #ffffff; --lateral: #ffffff; --superficie: #ffffff; --superficie-2: #f3f5f8;
+    --superficie-3: #e9edf2; --borda: #c7ced8; --borda-suave: #e0e5ec; --texto: #1e293b; --suave: #586577;
+    --verde: #147344; --ciano: #0369a1; --violeta: #6d28d9; --ambar: #8a5300; --vermelho: #b4232b;
+    --primaria: #1d4ed8; --primaria-clara: rgba(29, 78, 216, .08); --primaria-borda: rgba(29, 78, 216, .4);
+    --sucesso: #147344; --sucesso-fundo: #e8f5ed; --aviso: #805000; --aviso-fundo: #fff4d6; --erro: #b4232b;
+    --erro-fundo: #fff0f0; --info-fundo: #eaf1ff; --sombra: none; --linha-alternada: transparent;
+  }
+  .bloco, .calc-resultado, .kpis, .cp-etapa, .cp-parametros, .cp-dialogo { background: #fff !important; box-shadow: none !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* tabelas das calculadoras "de planilha" cabem na largura da folha: sem coluna de botões e campos sem moldura */
+  .cp-lista, .cp-tabela { font-size: 8.5pt; table-layout: auto; }
+  .cp-lista th, .cp-lista td, .cp-tabela th, .cp-tabela td { padding: 1mm 1.2mm !important; }
+  .cp-lista th:last-child, .cp-lista td:last-child, .cp-tabela .nao-imprimir { display: none !important; }
+  .cp-lista input, .cp-lista select { -webkit-appearance: none; appearance: none; border: 0 !important; padding: 0 !important;
+    background: none !important; min-width: 0 !important; width: 100% !important; font-size: 8.5pt; color: #1e293b; }
+  .cp-lista input.cp-dia { width: 2.6em !important; text-align: center; }
+  .cp-lista .cp-col-dia { width: 2.8em !important; }
+  .calc-planilha .cp-st { font-size: 7pt; padding: .1rem .4rem; white-space: nowrap; }
+  .calc-planilha .tabela-rolagem, .calc-planilha .cp-lista-rolagem { overflow: visible !important; }
+  .calc-planilha table { width: 100% !important; max-width: 100%; }
+  .cp-lista .cp-col-nome, .cp-lista .cp-col-sel, .cp-lista .cp-col-folga, .cp-lista .cp-col-dia { width: auto; min-width: 0; }
+  .cp-semana .cp-dia-marca { width: 14px; height: 14px; font-size: 7pt; }
+}

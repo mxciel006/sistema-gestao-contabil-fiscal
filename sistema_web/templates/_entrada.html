@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block corpo %}
+<div class="tela-entrada">
+  <div class="tema-entrada">{% include '_tema.html' %}</div>
+  <div class="caixa-entrada">
+    <div class="titulo">
+      <div class="marca-bloco-entrada">
+        <span class="logo-sgcf"><img src="{{ estatico('sgcf_simbolo.png') }}"
+             alt="Sistema - Contabilidade e Consultoria Empresarial" width="256" height="256">{% block enfeite_logo %}{% endblock %}</span>
+        <div class="marca-palavras">
+          <div class="marca-entrada">SISTEMA</div>
+          <h1>Gestão Contábil e Fiscal</h1>
+        </div>
+      </div>
+      <p>{% block subtitulo %}Contabilidade e Consultoria Empresarial{% endblock %}</p>
+    </div>
+    {% include "_mensagens.html" %}
+    {% block caixa %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

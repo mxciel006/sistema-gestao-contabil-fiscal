@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block titulo %}NF de Serviços{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>NF de Serviços e Faturas <small>PDF/XML → planilha integrada → lanctos.txt do ERP</small></h1>
+</div>
+
+<section class="bloco">
+  <div class="titulo-linha"><h2>Abrir lote</h2>
+    {% if ve_todas %}<div class="filtros-rapidos">
+      <a class="chip {{ 'chip-ativo' if not so_minhas }}" href="{{ url_for('nf_lotes') }}">Todas as empresas</a>
+      <a class="chip {{ 'chip-ativo' if so_minhas }}" href="{{ url_for('nf_lotes', minhas=1) }}">Só minhas</a></div>{% endif %}</div>
+  {% if not empresas %}<p class="msg msg-aviso">Nenhuma empresa do Contábil está com você na carteira{% if not ve_todas %}. Peça ao Admin para distribuir a carteira (Empresas){% endif %}.</p>{% endif %}
+  <form method="post" action="{{ url_for('nf_abrir') }}" class="grade-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="largo"><label for="empresa">Empresa</label>
+      <select id="empresa" name="empresa" required>
+        <option value="">— escolha —</option>
+        {% for e in empresas %}<option value="{{ e.cnpj }}">{{ e.apelido or e.nome }}{% if e.codigo %} · cód. {{ e.codigo }}{% endif %}</option>{% endfor %}
+      </select></div>
+    <div><label for="competencia">Competência</label><input type="month" id="competencia" name="competencia" value="{{ comp_padrao }}" required></div>
+    <div class="acoes"><button class="botao" type="submit"{{ " disabled" if not empresas }}>Abrir lote</button></div>
+  </form>
+  <p class="dica">Um lote em rascunho por empresa e competência: se já existir, ele é reaberto para continuar de onde parou.
+    Várias pessoas podem trabalhar no mesmo lote ao mesmo tempo: cada uma grava só as linhas que alterou, e o sistema
+    avisa (sem sobrescrever) se outra pessoa mudou a mesma linha antes.</p>
+</section>
+
+<section class="bloco">
+  <h2>Lotes recentes</h2>
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Nº</th><th>Empresa</th><th>Competência</th><th>Documentos</th><th>Total</th><th>Situação</th><th>Atualizado</th></tr></thead>
+    <tbody>
+    {% for l in lotes %}
+      <tr><td><a href="{{ url_for('nf_lote', lid=l.id) }}">{{ l.id }}</a></td><td><a href="{{ url_for('nf_lote', lid=l.id) }}"><strong>{{ l.empresa_nome }}</strong></a></td>
+        <td>{{ comp_br(l.competencia) }}</td><td>{{ l.qtd }}</td><td class="sem-quebra">{{ reais(l.total) }}</td>
+        <td>{% if l.situacao == 'EXPORTADO' %}<span class="etq st-pago">exportado {{ l.exportado_em | data_br }}</span>{% else %}<span class="etq st-aberto">rascunho</span>{% endif %}</td>
+        <td class="sem-quebra">{{ (l.atualizado_em or l.criado_em) | data_br }}</td></tr>
+    {% else %}<tr><td colspan="7" class="vazio">{{ "Nenhum lote ainda." if ve_todas and not so_minhas else "Nenhum lote das empresas da sua carteira." }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

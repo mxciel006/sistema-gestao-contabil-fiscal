@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block titulo %}Execução {{ '%06d' % exe.id }}{% endblock %}
+{% block cabeca %}{% if progresso %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Execução nº {{ '%06d' % exe.id }}</h1>
+  <span class="situacao situacao-{{ exe.status }}">{{ exe.status | status }}</span>
+</div>
+<p class="dica">Enviada por <strong>{{ exe.nome }}</strong> em {{ exe.criado_em | data_br }}
+  {% if exe.processado_por %} · gerada por <strong>{{ exe.processado_por }}</strong>{% endif %}
+  {% if exe.concluido_em %} · finalizada em {{ exe.concluido_em | data_br }}{% endif %}
+  · motor v{{ exe.versao_motor }}</p>
+
+{% if exe.status == 'ERRO' %}<div class="msg msg-erro">{{ exe.mensagem }}</div>{% endif %}
+
+{% if progresso %}
+<div class="bloco">
+  <h2>Processando</h2>
+  <progress max="100" value="{{ (progresso[1] * 100) | round | int }}"></progress>
+  <p>{{ progresso[0] }}</p>
+  <p class="dica">Esta página se atualiza sozinha. Pode fechar e voltar depois pelo Histórico.</p>
+</div>
+{% endif %}
+
+{% if exe.status == 'CONCLUIDO' %}
+  {% for c in comps %}
+  <div class="bloco">
+    <div class="titulo-linha">
+      <h2>Competência {{ c.competencia }} · versão {{ c.versao }}</h2>
+      {% if c.vigente %}<span class="situacao situacao-CONCLUIDO">Vigente</span>
+      {% else %}<span class="situacao situacao-ANALISADO">Substituída por versão mais nova</span>{% endif %}
+    </div>
+    <p class="dica">{{ exe.cnpj | cnpj }} · {{ 'Despesas preenchida' if c.modo == 'PREENCHIDA' else 'Montada só do ERP' }}</p>
+    {% set pasta_comp = c.competencia[3:] ~ '-' ~ c.competencia[:2] %}
+    <div class="acoes">
+      <a class="botao" href="{{ url_for('ver_conferencia', eid=exe.id, comp=pasta_comp) }}">Ver conferência</a>
+      <a class="botao secundario" href="{{ url_for('conferencia_pdf', eid=exe.id, comp=pasta_comp) }}">Conferência em PDF</a>
+    </div>
+    <div class="cartoes">
+      <div class="cartao"><div class="rotulo">Linhas / parcelas</div><div class="numero">{{ c.linhas }}</div>
+        <div class="dica">{{ c.total_origem | moeda }}</div></div>
+      <div class="cartao"><div class="rotulo">Para importar</div><div class="numero">{{ c.importar }}</div>
+        <div class="dica">{{ c.total_importar | moeda }}</div></div>
+      <div class="cartao"><div class="rotulo">Segregadas</div><div class="numero">{{ c.segregadas }}</div>
+        <div class="dica">{{ c.total_segregado | moeda }}</div></div>
+      <div class="cartao"><div class="rotulo">Batimento</div>
+        <div class="numero {{ 'texto-ok' if c.batimento_ok else 'texto-erro' }}">{{ 'OK' if c.batimento_ok else 'DIVERGENTE' }}</div>
+        <div class="dica">Contas: OK {{ c.ok }} · REVISAR {{ c.revisar }} · PENDENTE {{ c.pendente }}</div></div>
+    </div>
+  </div>
+  {% endfor %}
+  {% if avisos %}
+  <div class="bloco">
+    <h2>Avisos ({{ avisos | length }})</h2>
+    {% for a in avisos %}<div class="msg msg-aviso">{{ a }}</div>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="bloco">
+    <div class="titulo-linha">
+      <h2>Arquivos gerados</h2>
+      <a class="botao" href="{{ url_for('baixar_zip', eid=exe.id) }}">Baixar tudo (.zip)</a>
+    </div>
+    <div class="tabela-rolagem"><table>
+      <thead><tr><th>Competência</th><th>Arquivo</th><th>Tamanho</th><th></th></tr></thead>
+      <tbody>
+      {% for a in saidas %}
+        <tr><td>{{ a.tipo or '' }}</td><td>{{ a.nome }}</td><td>{{ a.tamanho | kb }}</td>
+          <td><a class="botao secundario pequeno" href="{{ url_for('baixar_arquivo', eid=exe.id, arq_id=a.id) }}">Baixar</a></td></tr>
+      {% else %}<tr><td colspan="4" class="vazio">Nenhum arquivo gerado.</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+    <p class="dica">Na planilha Despesas gerada, as células em laranja são sugestões a REVISAR (detalhe na conferência).</p>
+  </div>
+{% endif %}
+
+{% if exe.status == 'ANALISADO' and analise %}
+<form method="post" action="{{ url_for('gerar_execucao', eid=exe.id) }}" class="bloco">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <h2>Gerar Despesas</h2>
+  {% if analise.modo == 'PREENCHIDA' %}
+  <div class="msg msg-sucesso">Planilha Despesas recebida: o sistema vai preencher DÉBITO/CRÉDITO e separar o que importar do que segregar.</div>
+  {% else %}
+  <div class="msg msg-sucesso">Sem planilha Despesas: a Despesas será montada só com os relatórios do ERP.</div>
+  {% endif %}
+  {% if not analise.empresas %}
+  <div class="msg msg-erro">Nenhum relatório do ERP com CNPJ foi encontrado e não há base salva. Envie ao menos o Balancete da empresa.</div>
+  {% else %}
+  <fieldset><legend>Empresa</legend>
+    {% for c, n in analise.empresas.items() %}
+    <label class="opcao"><input type="radio" name="cnpj" value="{{ c }}" required {{ 'checked' if c == cnpj_padrao }}>
+      {{ n }} · {{ c | cnpj }}{% if c not in analise.empresas_nos_arquivos %} <span class="dica">(base salva, sem relatório do ERP nesta execução)</span>{% endif %}</label>
+    {% endfor %}
+    {% if analise.empresas_nos_arquivos | length > 1 %}<p class="msg msg-aviso">Os arquivos têm mais de uma empresa: só os da empresa escolhida serão usados.</p>{% endif %}
+  </fieldset>
+  <fieldset><legend>Competências</legend>
+    {% for comp in analise.competencias %}
+    <label class="opcao"><input type="checkbox" name="competencias" value="{{ comp }}" checked> {{ comp }}
+      {% for c, vs in versoes.items() %}{% if comp in vs %}<span class="etq etq-SENHA_ALTERADA">já processada {{ vs[comp] }}x para {{ c | cnpj }}: gera a versão {{ vs[comp] + 1 }}</span>{% endif %}{% endfor %}
+    </label>
+    {% else %}<p class="msg msg-erro">Nenhuma competência encontrada nos arquivos.</p>{% endfor %}
+  </fieldset>
+  <fieldset><legend>Regras</legend>
+    {% for campo, texto in opcoes %}
+    <label class="opcao"><input type="checkbox" name="{{ campo }}" value="1" checked> {{ texto }}</label>
+    {% endfor %}
+    {% if analise.modo != 'PREENCHIDA' %}<p class="dica">Estas regras valem para a planilha Despesas preenchida; na montagem só do ERP não se aplicam.</p>{% endif %}
+  </fieldset>
+  <div class="acoes"><button class="botao" type="submit" {{ 'disabled' if not analise.competencias }}>Gerar Despesas</button></div>
+  {% endif %}
+</form>
+{% endif %}
+
+{% if analise %}
+<div class="bloco">
+  <h2>Arquivos reconhecidos</h2>
+  <div class="tabela-rolagem"><table>
+    <thead><tr><th>Arquivo</th><th>Tipo identificado</th><th>Empresa / CNPJ</th><th>Período</th><th>Detalhe</th></tr></thead>
+    <tbody>
+    {% for a in analise.arquivos %}
+      <tr><td>{{ a.arquivo }}</td><td><strong>{{ a.tipo }}</strong></td><td>{{ a.empresa }} {{ a.cnpj }}</td>
+        <td>{{ a.periodo or '-' }}</td><td>{{ a.detalhe }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
+<div class="bloco">
+  <div class="titulo-linha">
+    <h2>Arquivos enviados</h2>
+    {% if entradas %}<a class="botao secundario pequeno" href="{{ url_for('baixar_zip', eid=exe.id, papel='entrada') }}">Baixar enviados (.zip)</a>{% endif %}
+  </div>
+  <div class="tabela-rolagem"><table>
+    <thead><tr><th>Arquivo</th><th>Tamanho</th><th>SHA-256 (impressão digital)</th></tr></thead>
+    <tbody>
+    {% for a in entradas %}
+      <tr><td><a href="{{ url_for('baixar_arquivo', eid=exe.id, arq_id=a.id) }}">{{ a.nome }}</a></td><td>{{ a.tamanho | kb }}</td>
+        <td class="hash" title="{{ a.sha256 }}">{{ a.sha256[:16] }}…</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+<div class="bloco">
+  <h2>Trilha de auditoria</h2>
+  <div class="tabela-rolagem"><table>
+    <thead><tr><th>Data/hora</th><th>Ação</th><th>Quem</th><th>IP</th><th>Detalhe</th></tr></thead>
+    <tbody>
+    {% for t in trilha %}
+      <tr><td>{{ t.data_hora | data_br }}</td><td>{{ t.acao | acao }}</td><td>{{ t.nome or '' }}</td>
+        <td>{{ t.ip or '' }}</td><td>{{ t.detalhe or '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

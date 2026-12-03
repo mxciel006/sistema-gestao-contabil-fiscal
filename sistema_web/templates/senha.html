@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Minha senha{% endblock %}
+{% block conteudo %}
+<h1>Minha senha</h1>
+<div class="bloco bloco-estreito">
+  {% if obrigatoria %}
+  <div class="msg msg-aviso">Você entrou com uma senha temporária gerada pelo Admin. Crie a sua senha para continuar.</div>
+  {% endif %}
+  <p class="dica">Mínimo de {{ minimo }} caracteres. A senha fica cifrada; somente o Admin pode consultá-la e cada
+    consulta fica registrada no log. Outras sessões suas abertas serão encerradas.</p>
+  <form method="post" action="{{ url_for('minha_senha') }}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label for="atual">{{ 'Senha temporária' if obrigatoria else 'Senha atual' }}</label>
+    <input type="password" id="atual" name="atual" required autocomplete="current-password" autofocus>
+    <label for="senha">Nova senha</label>
+    <input type="password" id="senha" name="senha" minlength="{{ minimo }}" required autocomplete="new-password">
+    <label for="confirmacao">Repita a nova senha</label>
+    <input type="password" id="confirmacao" name="confirmacao" minlength="{{ minimo }}" required autocomplete="new-password">
+    <div class="acoes"><button class="botao" type="submit">Alterar senha</button>
+      {% if not obrigatoria %}<a class="botao secundario" href="{{ url_for('painel') }}">Cancelar</a>{% endif %}</div>
+  </form>
+</div>
+{% endblock %}

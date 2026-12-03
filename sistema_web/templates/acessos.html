@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %}Logs de Acesso{% endblock %}
+{% block conteudo %}
+<h1>Logs de Acesso &amp; Atividades</h1>
+<div class="bloco">
+  <form method="get" action="{{ url_for('acessos') }}" class="filtros">
+    <div><label for="de">De</label><input type="date" id="de" name="de" value="{{ filtros.de }}"></div>
+    <div><label for="ate">Até</label><input type="date" id="ate" name="ate" value="{{ filtros.ate }}"></div>
+    <div><label for="nome">Usuário</label><input type="text" id="nome" name="nome" value="{{ filtros.nome }}"></div>
+    <div><label for="departamento">Departamento</label>
+      <select id="departamento" name="departamento">
+        <option value="">Todos</option>
+        <option value="ADMIN" {{ 'selected' if filtros.departamento == 'ADMIN' }}>Admin</option>
+        {% for d in deps %}<option value="{{ d.codigo }}" {{ 'selected' if filtros.departamento == d.codigo }}>{{ d.nome }}</option>{% endfor %}
+      </select></div>
+    <div><label for="evento">Evento</label>
+      <select id="evento" name="evento">
+        <option value="">Todos</option>
+        {% for e in eventos %}<option value="{{ e }}" {{ 'selected' if filtros.evento == e }}>{{ e | rotulo }}</option>{% endfor %}
+      </select></div>
+    <div class="acoes">
+      <button class="botao" type="submit">Filtrar</button>
+      <a class="botao secundario" href="{{ url_for('acessos') }}">Limpar</a>
+      <a class="botao secundario" href="{{ url_for('acessos_csv', **filtros) }}">Baixar CSV</a>
+    </div>
+  </form>
+</div>
+<div class="bloco bloco-log">
+  {% include "_tabela_acessos.html" %}
+  <div class="paginacao">
+    <span>{{ total }} registro(s) · página {{ pagina }} de {{ paginas }}</span>
+    {% if pagina > 1 %}<a class="botao secundario pequeno" href="{{ url_for('acessos', pagina=pagina - 1, **filtros) }}">Anterior</a>{% endif %}
+    {% if pagina < paginas %}<a class="botao secundario pequeno" href="{{ url_for('acessos', pagina=pagina + 1, **filtros) }}">Próxima</a>{% endif %}
+  </div>
+  <p class="dica">Role dentro do quadro para ver mais registros. Cada pessoa entra com o próprio usuário; IP e
+    computador são registrados automaticamente. "Acessou aba" é registrado no máximo uma vez a cada 10 minutos por aba.
+    Registros anteriores a 23/11/2026 trazem o nome digitado no login (senha única da versão anterior). Este log não
+    pode ser alterado nem apagado pelo sistema. As ações do módulo Despesas (envios, downloads) ficam também na trilha
+    de cada execução.</p>
+</div>
+{% endblock %}

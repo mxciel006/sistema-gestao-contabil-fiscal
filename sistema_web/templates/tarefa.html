@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% from "_tarefas.html" import status_tarefa, prazo_tarefa with context %}
+{% block titulo %}{{ t.obrigacao }} · {{ t.apelido or t.empresa_nome }}{% endblock %}
+{% macro lista_comprov(itens) -%}
+{% if itens %}<ul class="comprov-lista">{% for c in itens %}
+  <li>{% if c.expirado_em %}<span class="dica" title="Guardado por {{ dias_guarda }} dias; o arquivo foi apagado em {{ c.expirado_em | data_br }}">📎 {{ c.nome }} · expirado</span>
+    {% else %}<a href="{{ url_for('comprovante_baixar', cid=c.id) }}" target="_blank" rel="noopener">📎 {{ c.nome }}</a>
+    <span class="dica">{{ (c.tamanho / 1024) | round(0) | int }} KB · {{ c.enviado_por | pessoa }} · {{ c.enviado_em | data_br }} · {% if c.expira_em[:10] <= expira_logo %}<span class="texto-erro" title="Depois desta data o arquivo é apagado">expira em {{ c.expira_em[8:10] }}/{{ c.expira_em[5:7] }}: baixe se precisar guardar</span>{% else %}até {{ c.expira_em[8:10] }}/{{ c.expira_em[5:7] }}{% endif %}</span>
+    {% if pode_etapas %}<details class="popover popover-inline"><summary class="botao-icone-linha" title="Remover comprovante" aria-label="Remover comprovante">×</summary>
+      <div class="caixa-suspensa"><form method="post" action="{{ url_for('comprovante_remover', cid=c.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        {% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+        <p class="dica sem-margem">Remover {{ c.nome }}? O arquivo é apagado; fica o registro no histórico.</p>
+        <button class="botao botao-perigo pequeno espaco-acima" type="submit">Confirmar remoção</button></form></div></details>{% endif %}{% endif %}</li>
+{% endfor %}</ul>{% endif %}
+{%- endmacro %}
+{% macro form_comprov(etapa_id=None) -%}
+<form method="post" action="{{ url_for('comprovante_enviar', tid=t.id) }}" enctype="multipart/form-data" class="form-comprov">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+  {% if etapa_id %}<input type="hidden" name="etapa_id" value="{{ etapa_id }}">{% endif %}
+  <label for="arq-{{ etapa_id or 't' }}">Comprovante (opcional): recibo, guia, protocolo</label>
+  <input class="campo-arquivo" type="file" id="arq-{{ etapa_id or 't' }}" name="arquivos" multiple required accept=".pdf,.xml,.png,.jpg,.jpeg,.rec,.txt,.zip">
+  <p class="dica sem-margem">PDF, XML, imagem, .rec, .txt ou .zip, até 15 MB. Guardado por {{ dias_guarda }} dias.</p>
+  <button class="botao pequeno espaco-acima" type="submit">Anexar</button>
+</form>
+{%- endmacro %}
+{% block conteudo %}
+{% from "_pendencias_fiscal.html" import bloco as bloco_pend, na_etapa, data_curta with context %}
+{% from "_bancos_extrato.html" import na_etapa as bancos_na_etapa with context %}
+<div class="titulo-linha">
+  <h1>{{ t.obrigacao }} <small>{{ comp_br(t.competencia) }}</small>{% if pops_etapa.get(norm(t.obrigacao)) %} <a class="dica" href="{{ url_for('pop_ver', pid=pops_etapa[norm(t.obrigacao)]) }}" target="_blank" rel="noopener">Como fazer ↗</a>{% endif %}</h1>
+  {% set _volta = retorno('') %}{% if _volta %}<a class="botao secundario pequeno" href="{{ _volta }}">← Voltar à lista</a>{% endif %}
+  <a class="botao secundario pequeno" href="{{ url_for('tarefas_setor', dep=t.departamento, competencia=t.competencia) }}">Tarefas do setor</a>
+</div>
+<div class="cartoes">
+  <div class="cartao"><div class="rotulo">Empresa</div>
+    <div><a href="{{ url_for('empresa_ficha', cnpj=t.empresa) }}"><strong>{{ t.apelido or t.empresa_nome }}</strong></a></div>
+    <div class="dica">{{ t.empresa_nome }} · {{ doc }}</div></div>
+  <div class="cartao"><div class="rotulo">Situação</div><div>{{ status_tarefa(t) }}</div>
+    <div class="dica">Dep. {{ deps[t.departamento].nome }}{% if t.devolucoes %} · devolvida {{ t.devolucoes }}x{% endif %}</div></div>
+  <div class="cartao"><div class="rotulo">Prazo{{ ' interno' if t.vencimento }}</div><div class="numero numero-medio">{{ prazo_tarefa(t, mostrar_legal=False) }}</div>
+    {% if t.vencimento %}<div class="dica">Vencimento legal: {{ t.vencimento[8:10] }}/{{ t.vencimento[5:7] }}/{{ t.vencimento[:4] }}</div>{% endif %}</div>
+  <div class="cartao cartao-destaque-quem"><div class="rotulo">Com quem está agora</div><div class="numero numero-medio">{{ t.com_quem }}</div>
+    <div class="dica">Responsável: {{ t.resp_nome or 'sem responsável na carteira' }}{% if t.revisor_nome %} · Revisor: {{ t.revisor_nome }}{% endif %}</div></div>
+</div>
+
+{% if t.a_confirmar %}
+<div class="msg msg-aviso">⚠ Prazo a confirmar: a planilha de vencimentos marca esta obrigação para conferência. Confira o
+  vencimento antes de se basear nele.{% if t.nota %} <em>{{ t.nota }}</em>{% endif %}</div>
+{% elif t.nota %}<p class="dica">{{ t.nota }}</p>{% endif %}
+{% if t.nao_se_aplica %}
+<div class="msg msg-info">Não se aplica nesta competência. Na próxima competência ela já nasce assim, até alguém desfazer.</div>
+{% endif %}
+
+{% if t.exibir_dependencia_fiscal %}
+<section class="msg msg-aviso" id="liberacao-fiscal" tabindex="-1" aria-labelledby="titulo-liberacao-fiscal">
+  <h2 id="titulo-liberacao-fiscal">Aguardando o Fiscal</h2>
+  <strong>Liberação pelo Fiscal</strong>
+  <ul>{% for nome in liberadoras %}<li>{{ nome }}</li>{% endfor %}</ul>
+  <p class="sem-margem">Você pode adiantar o trabalho. Os dados do Fiscal ainda podem mudar.</p>
+</section>
+{% endif %}
+
+{% if pend_empresa %}{{ bloco_pend(pend_empresa, 'Pendências do Contábil', 'pendencias-contabil', 'fiscal', t.id, com_empresa=False,
+    dica='O Contábil está parado nestas etapas esperando o Fiscal. Liberar ou recusar destrava a etapa e avisa quem pediu.') }}{% endif %}
+
+{% if etapas_l %}
+<section class="bloco" id="etapas">
+  <div class="titulo-linha"><h2>Etapas <small>{{ t.etapas_feitas }} de {{ t.etapas_total }}</small></h2>
+    <span class="dica sem-margem">ordem indicativa · {{ 'você pode marcar as etapas' if pode_etapas else 'só o responsável pela empresa marca as etapas' }}</span></div>
+  <progress class="progresso-etapas" max="{{ t.etapas_total }}" value="{{ t.etapas_feitas }}">{{ t.etapas_feitas }}/{{ t.etapas_total }}</progress>
+  <div class="filtro-checklist">
+    <label for="checklist-pendentes"><input type="checkbox" id="checklist-pendentes" aria-controls="checklist-etapas"> Só pendentes</label>
+    <span class="dica">{{ t.etapas_pend }} de {{ t.etapas_total }} pendentes</span>
+  </div>
+  {% if not t.etapas_pend %}<p class="vazio checklist-sem-pendencias">Nenhuma etapa pendente. Desmarque o filtro para ver todas.</p>{% endif %}
+  <ol class="lista-etapas" id="checklist-etapas">
+  {% for e in etapas_l %}
+    <li class="etapa etapa-{{ e.situacao }}{{ ' etapa-proxima' if e.proxima }}" id="etapa-{{ e.id }}">
+      <span class="etapa-num">{{ '✓' if e.situacao == 'CONCLUIDA' else ('–' if e.situacao == 'NAO_SE_APLICA' else e.ordem) }}</span>
+      <div class="etapa-corpo"><span class="etapa-nome"{% if e.proxima %} id="proxima-etapa" tabindex="-1"{% endif %}>{{ e.nome }}</span>{% if pops_etapa.get(norm(e.nome)) %} <a class="dica" href="{{ url_for('pop_ver', pid=pops_etapa[norm(e.nome)]) }}" target="_blank" rel="noopener">Como fazer ↗</a>{% endif %}
+        {% if e.a_confirmar %} <span class="etq st-t-CONFIRMAR" title="Prazo a confirmar (⚠ da planilha){{ ': ' ~ e.nota if e.nota }}">⚠</span>{% endif %}
+        {% if e.proxima %} <span class="etq st-aberto">próxima</span>{% endif %}
+        {% if e.prazo or e.vencimento %}
+        <div class="etapa-prazo">
+          {% if e.prazo %}<strong class="{{ 'texto-erro' if e.atrasada else ('prazo-perto' if e.situacao == 'PENDENTE' and e.dias is not none and e.dias <= 3 else '') }}">Prazo interno <time datetime="{{ e.prazo }}">{{ e.prazo[8:10] }}/{{ e.prazo[5:7] }}</time></strong>{% endif %}
+          {% if e.vencimento %}<span class="dica">Vencimento legal <time datetime="{{ e.vencimento }}">{{ e.vencimento[8:10] }}/{{ e.vencimento[5:7] }}/{{ e.vencimento[:4] }}</time></span>{% endif %}
+          {% if e.atrasada %}<span class="texto-erro">Atrasada</span>{% elif e.situacao == 'PENDENTE' and e.dias is not none %}<span class="dica">{{ 'Hoje' if e.dias == 0 else 'Em ' ~ e.dias ~ 'd' }}</span>{% endif %}
+        </div>
+        {% endif %}
+        {% if e.aguardando %} <span class="etq st-divergente" title="O setor ainda não liberou a empresa nesta competência; dá para adiantar">aguardando {{ setores_e[e.aguarda] }}</span>{% endif %}
+        {% if e.situacao != 'PENDENTE' %}<div class="dica sem-margem">{{ situacoes_e[e.situacao] }}{% if e.por %} · {{ e.por | pessoa }}{% endif %}{% if e.em %} · {{ e.em | data_br }}{% endif %}{% if e.obs %} · {{ e.obs }}{% endif %}</div>{% endif %}
+        {% if pend_abertas.get(e.id) %}{{ na_etapa(pend_abertas[e.id]) }}
+        {% elif pend_ultimas.get(e.id) %}{% set u = pend_ultimas[e.id] %}<p class="dica sem-margem">Última pendência com o Fiscal: {{ {'LIBERADA': 'liberada', 'RECUSADA': 'recusada', 'CANCELADA': 'cancelada'}[u.situacao] }} por {{ u.resolvida_por | pessoa }} em {{ data_curta(u.resolvida_em) }}{% if u.resposta %} · <em>{{ u.resposta }}</em>{% endif %}</p>{% endif %}
+        {% if e.bancos and bancos_e.get(e.id) %}{{ bancos_na_etapa(t, e, bancos_e[e.id], pode_etapas, pode_bancos, bancos_sug) }}{% endif %}
+        {{ lista_comprov(comprov.get(e.id)) }}
+      </div>
+      {% if pode_etapas %}<div class="acoes-linha-icones">
+        <details class="popover"><summary class="botao-icone-linha" title="Anexar comprovante" aria-label="Anexar comprovante">{{ icone('comprovante') }}{% if comprov.get(e.id) %}<small>{{ comprov[e.id] | rejectattr('expirado_em') | list | length }}</small>{% endif %}</summary>
+          <div class="caixa-suspensa">{{ form_comprov(e.id) }}</div></details>
+        {% if e.situacao == 'PENDENTE' and not pend_abertas.get(e.id) %}
+        {% if t.departamento == 'CONTABIL' %}<details class="popover popover-pend"><summary class="botao-icone-linha botao-aguarda-fiscal" title="Aguardando Fiscal: pedir uma ação ao Fiscal e travar a etapa">Aguardando Fiscal</summary>
+          <div class="caixa-suspensa"><form method="post" action="{{ url_for('tarefa_aguardar_fiscal', tid=t.id) }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="etapa_id" value="{{ e.id }}">
+            {% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+            <label for="pf-{{ e.id }}">O que o Fiscal precisa fazer? (obrigatório)</label>
+            <textarea id="pf-{{ e.id }}" name="descricao" rows="4" required minlength="10" maxlength="1000" placeholder="ex.: reprocessar as notas de entrada de 11/2026 e regerar o Fiscal"></textarea>
+            <p class="dica sem-margem">Avisa o responsável pela empresa no Fiscal (sino e Chat). A etapa fica travada até ele liberar ou recusar.</p>
+            <button class="botao pequeno espaco-acima" type="submit">Pedir ao Fiscal</button>
+          </form></div></details>{% endif %}
+        {% set lb = bancos_e.get(e.id) if e.bancos else none %}
+        {% if lb and lb.pendentes %}<span class="dica sem-margem faltam-bancos" title="Falta: {{ lb.nomes_pendentes | join(', ') }}">faltam {{ lb.pendentes }} banco{{ 's' if lb.pendentes > 1 }}</span>
+        {% else %}<form method="post" action="{{ url_for('tarefa_etapa', tid=t.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+          <input type="hidden" name="etapa_id" value="{{ e.id }}"><input type="hidden" name="acao" value="CONCLUIR">
+          <button class="botao {{ '' if e.proxima else 'secundario' }} pequeno" type="submit">Concluir</button></form>{% endif %}
+        <details class="popover"><summary class="botao-icone-linha" title="Não se aplica nesta competência" aria-label="Não se aplica">⊘</summary>
+          <div class="caixa-suspensa"><form method="post" action="{{ url_for('tarefa_etapa', tid=t.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+            <input type="hidden" name="etapa_id" value="{{ e.id }}"><input type="hidden" name="acao" value="NAO_APLICA">
+            <label for="obs-{{ e.id }}">Não se aplica (motivo opcional)</label>
+            <input type="text" id="obs-{{ e.id }}" name="obs" maxlength="300" placeholder="ex.: empresa sem estoque">
+            <p class="dica sem-margem">Na próxima competência esta etapa já vem marcada; dá para desfazer.</p>
+            <button class="botao secundario pequeno espaco-acima" type="submit">Marcar não se aplica</button></form></div>
+        </details>
+        {% elif e.situacao != 'PENDENTE' %}
+        <form method="post" action="{{ url_for('tarefa_etapa', tid=t.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+          <input type="hidden" name="etapa_id" value="{{ e.id }}"><input type="hidden" name="acao" value="DESFAZER">
+          <button class="botao-icone-linha" type="submit" title="Voltar para pendente" aria-label="Voltar para pendente">↺</button></form>
+        {% endif %}
+      </div>{% endif %}
+    </li>
+  {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if not etapas_l and (pode_etapas or comprov.get(None)) %}
+<section class="bloco" id="comprovantes">
+  <h2>Comprovantes <small>opcionais · guardados por {{ dias_guarda }} dias</small></h2>
+  {{ lista_comprov(comprov.get(None)) }}
+  {% if pode_etapas %}{{ form_comprov() }}{% endif %}
+</section>
+{% endif %}
+
+<section class="bloco" id="acoes-tarefa" tabindex="-1">
+  <h2>Ações</h2>
+  <div class="acoes-tarefa">
+  {% for a, rotulo, classe in [('INICIAR', 'Iniciar', 'secundario'), ('CONCLUIR', 'Concluir sem revisão', ''), ('ENVIAR', 'Enviar para revisão', 'secundario' if 'CONCLUIR' in acoes else ''), ('ASSUMIR', 'Assumir a revisão', 'secundario'),
+      ('APROVAR', 'Aprovar e concluir', ''), ('REABRIR', 'Reabrir', 'secundario'), ('VOLTAR_APLICA', 'Desfazer "não se aplica"', 'secundario')] if a in acoes %}
+    <form method="post" action="{{ url_for('tarefa_acao', tid=t.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+      <input type="hidden" name="acao" value="{{ a }}">
+      <button class="botao {{ classe }}" type="submit">{{ rotulo }}</button>
+    </form>
+  {% endfor %}
+  </div>
+  {% if 'NAO_APLICA' in acoes %}
+  <details class="espaco-acima"><summary class="botao secundario pequeno">Não se aplica nesta competência</summary>
+    <form method="post" action="{{ url_for('tarefa_acao', tid=t.id) }}" class="form-devolver">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+      <input type="hidden" name="acao" value="NAO_APLICA">
+      <label for="nsa">Motivo (opcional)</label>
+      <input type="text" id="nsa" name="texto" maxlength="1000" placeholder="ex.: sem retenções no mês">
+      <p class="dica sem-margem">Conclui a tarefa como "não se aplica". Na próxima competência ela já vem assim; dá para desfazer.</p>
+      <button class="botao secundario pequeno espaco-acima" type="submit">Marcar não se aplica</button>
+    </form></details>
+  {% endif %}
+  {% if 'DEVOLVER' in acoes %}
+  <form method="post" action="{{ url_for('tarefa_acao', tid=t.id) }}" class="form-devolver">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+    <input type="hidden" name="acao" value="DEVOLVER">
+    <label for="motivo">Devolver ao responsável (motivo obrigatório)</label>
+    <input type="text" id="motivo" name="texto" maxlength="1000" required minlength="5" placeholder="O que precisa ser corrigido">
+    <button class="botao botao-perigo pequeno espaco-acima" type="submit">Devolver</button>
+  </form>
+  {% endif %}
+  {% if t.etapas_pend and t.status in ('PENDENTE', 'ANDAMENTO', 'DEVOLVIDA') %}<p class="dica">Faltam {{ t.etapas_pend }} etapa(s): conclua ou marque "não se aplica" em todas para {{ 'concluir ou ' if t.revisao_opcional }}enviar para revisão.</p>{% endif %}
+  {% if not acoes or acoes == ['COMENTAR'] %}<p class="dica">
+    {% if t.status == 'REVISAO' and t.responsavel_id == usuario.id %}Sua tarefa está em revisão: outro colega do setor revisa.
+    {% elif t.status == 'CONCLUIDA' %}Tarefa concluída.
+    {% else %}Só o responsável (ou o coordenador) movimenta esta tarefa.{% endif %}</p>{% endif %}
+  <form method="post" action="{{ url_for('tarefa_acao', tid=t.id) }}" class="form-comentario">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+    <input type="hidden" name="acao" value="COMENTAR">
+    <label for="comentario">Comentário</label>
+    <div class="linha-comentario"><input type="text" id="comentario" name="texto" maxlength="1000" required placeholder="ex.: aguardando extrato do cliente">
+      <button class="botao secundario pequeno" type="submit">Comentar</button></div>
+  </form>
+</section>
+
+<section class="bloco">
+  <h2>Histórico</h2>
+  <ul class="linha-tempo">
+  {% for e in eventos %}
+    <li class="ev-{{ e.acao }}"><span class="dica">{{ e.data_hora | data_br }}</span> <strong>{{ e.usuario | pessoa }}</strong> · {{ acoes_t.get(e.acao, e.acao) }}{% if e.detalhe %}: <em>{{ e.detalhe }}</em>{% endif %}</li>
+  {% endfor %}
+  </ul>
+</section>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titulo %}Histórico{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Histórico</h1>
+  <a class="botao" href="{{ url_for('nova_execucao') }}">Nova execução</a>
+</div>
+
+<div class="bloco">
+  <h2>Competências processadas (versão vigente)</h2>
+  <div class="tabela-rolagem"><table>
+    <thead><tr><th>Competência</th><th>CNPJ</th><th>Versão</th><th>Modo</th><th>Linhas</th><th>Importar</th>
+      <th>Segregadas</th><th>Batimento</th><th>Gerada por</th><th>Em</th><th></th></tr></thead>
+    <tbody>
+    {% for c in vigentes %}
+      <tr><td><strong>{{ c.competencia }}</strong></td><td>{{ c.cnpj | cnpj }}</td><td>v{{ c.versao }}</td>
+        <td>{{ 'Preenchida' if c.modo == 'PREENCHIDA' else 'Montagem' }}</td>
+        <td>{{ c.linhas }} · {{ c.total_origem | moeda }}</td><td>{{ c.importar }} · {{ c.total_importar | moeda }}</td>
+        <td>{{ c.segregadas }} · {{ c.total_segregado | moeda }}</td>
+        <td class="{{ 'texto-ok' if c.batimento_ok else 'texto-erro' }}">{{ 'OK' if c.batimento_ok else 'DIVERGENTE' }}</td>
+        <td>{{ c.processado_por }}</td><td>{{ c.concluido_em | data_br }}</td>
+        <td><a class="botao secundario pequeno" href="{{ url_for('ver_execucao', eid=c.execucao_id) }}">Abrir</a></td></tr>
+    {% else %}<tr><td colspan="11" class="vazio">Nenhuma competência processada ainda.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+<div class="bloco">
+  <h2>Execuções</h2>
+  <form method="get" action="{{ url_for('historico') }}" class="filtros">
+    <div><label for="status">Situação</label>
+      <select id="status" name="status"><option value="">Todas</option>
+        {% for s, r in status_rotulo.items() %}<option value="{{ s }}" {{ 'selected' if filtros.status == s }}>{{ r }}</option>{% endfor %}
+      </select></div>
+    <div><label for="competencia">Competência (MM/AAAA)</label>
+      <input type="text" id="competencia" name="competencia" value="{{ filtros.competencia }}" maxlength="7"></div>
+    <div class="acoes"><button class="botao" type="submit">Filtrar</button>
+      <a class="botao secundario" href="{{ url_for('historico') }}">Limpar</a></div>
+  </form>
+  <div class="tabela-rolagem espaco-acima"><table>
+    <thead><tr><th>Nº</th><th>Enviada em</th><th>Por</th><th>Situação</th><th>CNPJ</th><th>Competências</th><th></th></tr></thead>
+    <tbody>
+    {% for e in lista %}
+      <tr><td>{{ '%06d' % e.id }}</td><td>{{ e.criado_em | data_br }}</td><td>{{ e.nome }}</td>
+        <td><span class="situacao situacao-{{ e.status }}">{{ e.status | status }}</span></td>
+        <td>{{ e.cnpj | cnpj }}</td><td>{{ loads(e.competencias or '[]') | join(', ') }}</td>
+        <td><a class="botao secundario pequeno" href="{{ url_for('ver_execucao', eid=e.id) }}">Abrir</a></td></tr>
+    {% else %}<tr><td colspan="7" class="vazio">Nenhuma execução.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <div class="paginacao">
+    <span>{{ total }} execução(ões) · página {{ pagina }} de {{ paginas }}</span>
+    {% if pagina > 1 %}<a class="botao secundario pequeno" href="{{ url_for('historico', pagina=pagina - 1, **filtros) }}">Anterior</a>{% endif %}
+    {% if pagina < paginas %}<a class="botao secundario pequeno" href="{{ url_for('historico', pagina=pagina + 1, **filtros) }}">Próxima</a>{% endif %}
+  </div>
+</div>
+{% endblock %}

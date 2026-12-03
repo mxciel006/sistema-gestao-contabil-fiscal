@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block titulo %}Obrigações{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Obrigações <small>modelos que vão gerar as tarefas por empresa</small></h1>
+  <div class="acoes-linha">{% if pode %}<a class="botao pequeno" href="{{ url_for('modelos_previa', departamento=dep, competencia=comp) }}">Prévia da competência {{ comp_br(comp) }}</a>{% endif %}
+  <a class="botao secundario pequeno" href="{{ url_for('modelos_planilha', departamento=dep) }}">Baixar planilha (.xlsx)</a></div>
+</div>
+<nav class="abas" aria-label="Setores">
+  {% for k in setores %}<a class="{{ 'ativo' if dep == k }}" href="{{ url_for('modelos_lista', departamento=k) }}">Dep. {{ deps[k].nome }}</a>{% endfor %}
+</nav>
+<p class="dica">Empresas ativas atendidas por este setor:
+  {% for k, v in regimes.items() %}{{ v.split(' (')[0] }} {{ contagem.get(k, 0) }} · {% endfor %}não informado {{ contagem.get('', 0) }}.
+  Cada <strong>obrigação</strong> é um modelo: a partir dela o sistema gera uma <strong>tarefa</strong> por empresa e competência
+  (veja em Tarefas). Alterar o modelo vale para as tarefas geradas daqui em diante.</p>
+
+<div class="bloco">
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Obrigação</th><th>Regimes</th><th>Quem recebe</th><th>Periodicidade</th><th>Vencimento</th><th>Dependência</th><th>Situação</th>{% if pode %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for m in lista %}
+      <tr class="{{ 'linha-inativa' if not m.ativo }} {{ 'linha-destaque' if editar == m.id }}">
+        <td><strong>{{ m.nome }}</strong>{% if m.papel == 'ETAPA' %} <span class="etq st-aberto" title="Aparece como etapa dentro do fechamento da empresa">etapa do fechamento</span>{% elif m.papel == 'FECHAMENTO' %} <span class="etq etq-conf-CONFERIDO">fechamento da empresa</span>{% endif %}{% if m.a_confirmar %} <span class="etq st-t-CONFIRMAR" title="Prazo a confirmar">⚠</span>{% endif %}
+          {% if m.nota %}<div class="dica sem-margem">{{ m.nota }}</div>{% endif %}</td>
+        <td>{% if m.regimes %}{% for r in m.regimes.split(',') %}<span class="etq etq-regime-{{ r }}">{{ regimes.get(r, r).split(' (')[0] }}</span> {% endfor %}{% else %}Todos{% endif %}</td>
+        <td class="dica">{{ esferas[m.esfera] }}{% if m.locais %} · {{ m.locais | replace(',', ', ') }}{% endif %}{% if m.exceto_locais %} · exceto {{ m.exceto_locais | replace(',', ', ') }}{% endif %}
+          {% if m.exige %}<br>{{ caracteristicas[m.exige] }}{% endif %}{% if m.condicional %}<br>quando houver (pode marcar "não se aplica"){% endif %}
+          {% if m.vigencia_inicio or m.vigencia_fim %}<br>vigência {{ comp_br(m.vigencia_inicio) if m.vigencia_inicio else 'início' }} a {{ comp_br(m.vigencia_fim) if m.vigencia_fim else 'sem fim' }}{% endif %}</td>
+        <td>{{ periodicidades[m.periodicidade] }}{% if m.periodicidade == 'ANUAL' %} (competência {{ '%02d' % m.mes_anual }}){% endif %}</td>
+        <td>{{ descrever_prazo(m) }}</td>
+        <td>{% if m.libera_setores %}<span class="etq etq-conf-CONFERIDO">libera os outros setores</span>{% endif %}
+          {% if m.aguarda_fiscal %}<span class="etq etq-conf-PENDENTE">aguarda Fiscal</span>{% endif %}
+          {% if qtd_etapas.get(m.id) %}<span class="etq st-aberto">{{ qtd_etapas[m.id] }} etapas</span>{% endif %}
+          {% if m.revisao_opcional %}<span class="etq st-aberto">revisão opcional</span>{% endif %}</td>
+        <td>{{ 'Ativa' if m.ativo else 'Inativa' }}</td>
+        {% if pode %}<td class="sem-quebra"><div class="acoes-linha">
+          <a class="botao secundario pequeno" href="{{ url_for('modelos_lista', departamento=dep, editar=m.id) }}#form-obrigacao">Editar</a>
+          <form method="post" action="{{ url_for('modelo_alternar', mid=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <button class="botao secundario pequeno" type="submit">{{ 'Desativar' if m.ativo else 'Reativar' }}</button></form></div></td>{% endif %}
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="vazio">Nenhuma obrigação cadastrada para este setor.{{ ' Cadastre abaixo ou importe a planilha preenchida.' if pode }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+{% if pode %}
+{% set f = form or m_ed or {} %}
+{% set regs_sel = (f.regimes if f.regimes is not string else f.regimes.split(',')) if f.regimes else [] %}
+<div class="grade-2">
+  <section class="bloco" id="form-obrigacao">
+    <h2>{{ 'Editar ' ~ m_ed.nome if m_ed else 'Nova obrigação' }}</h2>
+    <form method="post" action="{{ url_for('modelo_salvar') }}" class="grade-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="departamento" value="{{ dep }}">
+      {% if m_ed %}<input type="hidden" name="id" value="{{ m_ed.id }}">{% endif %}
+      <div class="largo"><label for="nome">Nome da obrigação</label><input type="text" id="nome" name="nome" maxlength="80" required value="{{ f.nome or '' }}" placeholder="ex.: Lançamento de NF"></div>
+      <div class="largo"><label>Regimes (nenhum marcado = todos)</label>
+        {% for k, v in regimes.items() %}<label class="opcao opcao-inline"><input type="checkbox" name="regimes" value="{{ k }}" {{ 'checked' if k in regs_sel }}> {{ v.split(' (')[0] }}</label>{% endfor %}</div>
+      <div class="largo"><label for="papel">Uso</label>
+        <select id="papel" name="papel">{% for k, v in papeis.items() %}<option value="{{ k }}" {{ 'selected' if (f.papel or 'TAREFA') == k }}>{{ v }}</option>{% endfor %}</select>
+        <p class="dica sem-margem">"Fechamento da empresa" gera 1 tarefa por empresa e competência com as obrigações marcadas como "Etapa do fechamento" que valem para ela, cada uma com o seu prazo.</p></div>
+      <div><label for="periodicidade">Periodicidade</label>
+        <select id="periodicidade" name="periodicidade">{% for k, v in periodicidades.items() %}<option value="{{ k }}" {{ 'selected' if (f.periodicidade or 'MENSAL') == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div class="so-anual"><label for="mes_anual">Mês da competência (anual)</label><input type="number" id="mes_anual" name="mes_anual" min="1" max="12" value="{{ f.mes_anual or '' }}"></div>
+      <div><label for="tipo_prazo">Vencimento</label>
+        <select id="tipo_prazo" name="tipo_prazo">{% for k, v in tipos_prazo.items() %}<option value="{{ k }}" {{ 'selected' if (f.tipo_prazo or 'DIA') == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div><label for="dia_prazo">Dia (ou qual dia útil)</label><input type="number" id="dia_prazo" name="dia_prazo" min="1" max="31" value="{{ f.dia_prazo or '' }}"></div>
+      <div><label for="meses_apos">Meses após a competência</label><input type="number" id="meses_apos" name="meses_apos" min="0" max="12" value="{{ f.meses_apos if f.meses_apos not in (None, '') else 1 }}"></div>
+      <div class="largo"><label for="dia_nao_util">Se o prazo não cair em dia útil</label>
+        <select id="dia_nao_util" name="dia_nao_util">{% for k, v in nao_util.items() %}<option value="{{ k }}" {{ 'selected' if (f.dia_nao_util or 'MANTER') == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div><label for="margem_dias">Prazo interno: dias úteis antes</label><input type="number" id="margem_dias" name="margem_dias" min="0" max="15" value="{{ f.margem_dias or 0 }}"></div>
+      <div><label for="esfera">Esfera (feriados)</label>
+        <select id="esfera" name="esfera">{% for k, v in esferas.items() %}<option value="{{ k }}" {{ 'selected' if (f.esfera or 'FEDERAL') == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div><label for="locais">Onde vale (vazio = todas as UFs)</label><input type="text" id="locais" name="locais" maxlength="200" value="{{ f.locais or '' }}" placeholder="ex.: MG, SP ou SP/São Paulo"></div>
+      <div><label for="exceto_locais">Exceto em</label><input type="text" id="exceto_locais" name="exceto_locais" maxlength="200" value="{{ f.exceto_locais or '' }}" placeholder="ex.: SP/São Paulo"></div>
+      <div><label for="exige">Só para empresas com</label>
+        <select id="exige" name="exige"><option value="">(qualquer empresa)</option>{% for k, v in caracteristicas.items() %}<option value="{{ k }}" {{ 'selected' if f.exige == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div><label for="vigencia_inicio">Vale a partir da competência</label><input type="month" id="vigencia_inicio" name="vigencia_inicio" value="{{ f.vigencia_inicio or '' }}"></div>
+      <div><label for="vigencia_fim">Vale até a competência</label><input type="month" id="vigencia_fim" name="vigencia_fim" value="{{ f.vigencia_fim or '' }}"></div>
+      <label class="opcao largo"><input type="checkbox" name="condicional" value="1" {{ 'checked' if f.condicional }}> Quando houver: gera sempre e o responsável marca "não se aplica nesta competência" (passa para a seguinte)</label>
+      <label class="opcao largo"><input type="checkbox" name="a_confirmar" value="1" {{ 'checked' if f.a_confirmar }}> ⚠ Prazo a confirmar (aparece na tarefa até ser desmarcado)</label>
+      <div class="largo"><label for="nota">Observação (aparece na tarefa)</label><input type="text" id="nota" name="nota" maxlength="300" value="{{ f.nota or '' }}"></div>
+      {% if dep != 'CONTABIL' %}
+      <label class="opcao largo"><input type="checkbox" name="libera_setores" value="1" {{ 'checked' if f.libera_setores }}> Concluída, libera os outros setores da empresa na competência (ex.: Lançamento de NF, fechamento da folha)</label>
+      {% endif %}
+      {% if dep != 'FISCAL' %}
+      <label class="opcao largo"><input type="checkbox" name="aguarda_fiscal" value="1" {{ 'checked' if f.aguarda_fiscal }}> Aguarda a liberação do Fiscal</label>
+      {% endif %}
+      <label class="opcao largo"><input type="checkbox" name="revisao_opcional" value="1" {{ 'checked' if f.revisao_opcional }}> Revisão opcional (o responsável pode concluir sem enviar para revisão)</label>
+      <div class="largo"><label for="etapas">Etapas, uma por linha, na ordem de execução (opcional)</label>
+        <textarea id="etapas" name="etapas" class="campo-etapas" rows="8" placeholder="Importação de extrato&#10;Regera Fiscal [Fiscal]&#10;Regera Folha [DP]">{{ f.etapas if (form and f.etapas is defined) else (etapas_texto or '') }}</textarea>
+        <p class="dica sem-margem">[Fiscal] ou [DP] no fim da linha mostra o aviso "aguardando" enquanto o setor não liberar a empresa (não bloqueia). Vale para as tarefas geradas daqui em diante e para as abertas que ainda não têm etapas.</p></div>
+      <div class="largo acoes"><button class="botao" type="submit">Salvar obrigação</button>
+        {% if m_ed %}<a class="botao secundario" href="{{ url_for('modelos_lista', departamento=dep) }}">Cancelar</a>{% endif %}</div>
+    </form>
+    <p class="dica">O vencimento é o informado pela equipe; o sistema não presume prazo legal. Com margem, a tarefa mostra o
+      prazo interno e o vencimento legal. Os critérios da empresa (UF, município, características) ficam na ficha da empresa.</p>
+  </section>
+  <section class="bloco">
+    <h2>Preencher pela planilha</h2>
+    <ol class="lista-dicas">
+      <li>Baixe a planilha (já vem com as obrigações cadastradas e a aba "Como preencher").</li>
+      <li>O coordenador preenche uma linha por obrigação: setor, regimes, periodicidade e prazo.</li>
+      <li>Envie a planilha de volta: obrigações novas são incluídas e as existentes (mesmo setor e nome) atualizadas.</li>
+    </ol>
+    <form method="post" action="{{ url_for('modelos_importar') }}" enctype="multipart/form-data" class="espaco-acima">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="departamento" value="{{ dep }}">
+      <input class="campo-arquivo" type="file" name="planilha" accept=".xlsx" required>
+      <div class="acoes"><button class="botao pequeno" type="submit">Importar planilha</button></div>
+    </form>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

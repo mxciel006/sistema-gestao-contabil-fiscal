@@ -1,0 +1,4 @@
+﻿BANCO_ERP;CONTA_CONTABIL;CREDITO_DIRETO_NO_BANCO (S/N);ORIGEM (AUTO/MANUAL);OBSERVACAO
+Banco Demo;8;N;MANUAL;exemplo fictício
+Banco Digital Demo;847;N;MANUAL;exemplo fictício
+Cartão Benefício Demo;943;S;MANUAL;crédito direto no próprio cartão (exemplo)

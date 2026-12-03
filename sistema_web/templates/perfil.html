@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titulo %}Meu perfil{% endblock %}
+{% block conteudo %}
+<h1>Meu perfil</h1>
+<div class="bloco bloco-estreito">
+  <p class="dica">Escolha a foto que aparece no menu, na barra superior e no Chat. Sem foto, o sistema mostra as iniciais do seu nome.
+    A prévia abaixo mostra como vai ficar; a escolha só vale depois de salvar.</p>
+  <form method="post" action="{{ url_for('perfil_foto') }}" class="form-foto">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="foto-previa" aria-live="polite">
+      <span class="avatar avatar-grande">
+        <span class="pv pv-iniciais">{{ iniciais }}</span>
+        {% for k, f in fotos.items() %}<img class="pv pv-{{ k | lower }}" src="{{ estatico(f.arquivo) }}" alt="">{% endfor %}
+      </span>
+      <div><strong>{{ usuario.nome }}</strong><br><small class="dica">Prévia (como aparece para os colegas)</small></div>
+    </div>
+    <div class="foto-opcoes" role="radiogroup" aria-label="Foto de perfil">
+      <label class="foto-opcao">
+        <input type="radio" name="foto" value="" {{ 'checked' if not atual }}>
+        <span class="avatar avatar-medio">{{ iniciais }}</span>
+        <span>Iniciais do nome</span>
+      </label>
+      {% for k, f in fotos.items() %}
+      <label class="foto-opcao">
+        <input type="radio" name="foto" value="{{ k }}" {{ 'checked' if atual == k }}>
+        <span class="avatar avatar-medio"><img class="avatar-img" src="{{ estatico(f.arquivo) }}" alt=""></span>
+        <span>{{ f.nome }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="acoes"><button class="botao" type="submit">Salvar foto</button>
+      <a class="botao secundario" href="{{ url_for('painel') }}">Cancelar</a></div>
+  </form>
+</div>
+{% endblock %}

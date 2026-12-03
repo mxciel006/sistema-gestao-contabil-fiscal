@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% macro brl(v) %}{{ '{:,.2f}'.format(v).replace(',', 'X').replace('.', ',').replace('X', '.') }}{% endmacro %}
+{% block titulo %}Conciliação de Despesas · linhas e baixas{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Linhas e baixas {% if filtros.competencia %}<small>competência {{ comp_br(filtros.competencia) }}</small>{% endif %}
+    {% if fechada %}<span class="selo-fechada" title="Alterações e reimportações bloqueadas">competência fechada</span>{% endif %}</h1>
+</div>
+
+{% if not comps %}
+<div class="bloco"><p class="vazio">Ainda não há linhas no sistema. Elas são gravadas a cada execução concluída
+  (Nova execução) e o movimento bancário entra pela aba "Movimento bancário".</p></div>
+{% else %}
+<div class="kpis" role="group" aria-label="Totais do filtro">
+  <div class="kpi"><small>Provisionado</small><strong>R$ {{ brl(totais.provisionado) }}</strong>
+    <p class="dica">{{ totais.qtd }} linhas no filtro</p></div>
+  <div class="kpi"><small>Pago</small><strong>R$ {{ brl(totais.pago) }}</strong>
+    <p class="dica">{{ totais.qtd_pagas }} com baixa</p></div>
+  <div class="kpi"><small>Pendente</small><strong class="{{ 'texto-erro' if totais.pendente }}">R$ {{ brl(totais.pendente) }}</strong>
+    <p class="dica">conciliação ±{{ dias }} dias úteis · R$ {{ '%.2f' | format(tol) | replace('.', ',') }}</p></div>
+</div>
+
+<div class="barra-ferramentas">
+  <form method="get" action="{{ url_for('despesas_linhas') }}" class="busca-form" role="search">
+    <input type="hidden" name="rapido" value="{{ filtros.rapido }}">
+    <select name="competencia" aria-label="Competência" title="Competência">{% for c in comps %}<option value="{{ c }}" {{ 'selected' if c == filtros.competencia }}>{{ comp_br(c) }}</option>{% endfor %}</select>
+    <input type="text" name="busca" value="{{ filtros.busca }}" placeholder="Buscar fornecedor, número ou CNPJ" aria-label="Busca">
+    <details class="mais-filtros">
+      <summary class="botao secundario pequeno">Mais filtros{% if filtros.natureza or filtros.situacao %} ·
+        {{ [filtros.natureza, filtros.situacao] | select | list | length }}{% endif %}</summary>
+      <div class="caixa-suspensa">
+        {% if empresas | length > 1 %}<label for="cnpj">Empresa</label><select id="cnpj" name="cnpj">{% for e in empresas %}<option value="{{ e.cnpj }}" {{ 'selected' if e.cnpj == cnpj }}>{{ e.nome }}</option>{% endfor %}</select>
+        {% endif %}
+        {% if not movs %}
+        <label for="natureza">Natureza</label><select id="natureza" name="natureza"><option value="">Todas</option>{% for n in naturezas %}<option value="{{ n }}" {{ 'selected' if n == filtros.natureza }}>{{ n[:40] }}</option>{% endfor %}</select>
+        <label for="situacao">Situação (conferência)</label><select id="situacao" name="situacao"><option value="">Todas</option>{% for s in situacoes %}<option value="{{ s }}" {{ 'selected' if s == filtros.situacao }}>{{ s }}</option>{% endfor %}</select>
+        {% endif %}
+        <div class="acoes sem-margem"><button class="botao pequeno" type="submit">Aplicar</button>
+          <a class="botao secundario pequeno" href="{{ url_for('despesas_linhas', cnpj=cnpj, competencia=filtros.competencia) }}">Limpar</a></div>
+      </div>
+    </details>
+    {% if empresas | length <= 1 %}<input type="hidden" name="cnpj" value="{{ cnpj }}">{% endif %}
+    <button class="botao secundario pequeno" type="submit">Filtrar</button>
+  </form>
+  {% if filtros.competencia %}
+  <div class="acoes-barra">
+    <a class="botao secundario pequeno" href="{{ url_for('despesas_exportar', cnpj=cnpj, competencia=filtros.competencia) }}">Exportar Excel</a>
+    {% if not fechada %}
+    <form method="post" action="{{ url_for('despesas_conciliar') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="cnpj" value="{{ cnpj }}"><input type="hidden" name="competencia" value="{{ filtros.competencia }}">
+      <button class="botao pequeno" type="submit">Conciliar</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+  <nav class="pills" aria-label="Filtros rápidos">
+    <a class="pill {{ 'ativo' if not filtros.rapido }}" href="{{ url_for('despesas_linhas', cnpj=cnpj, competencia=filtros.competencia) }}">Todas</a>
+    {% for k, v in rapidos.items() %}
+    <a class="pill {{ 'ativo' if filtros.rapido == k }}" href="{{ url_for('despesas_linhas', cnpj=cnpj, competencia=filtros.competencia, rapido=k) }}">{{ v }} <span class="contador">{{ contagem[k] }}</span></a>
+    {% endfor %}
+  </nav>
+</div>
+
+{% if filtros.rapido in ('SEM_DESPESA', 'DIVERGENTES') %}
+<div class="bloco">
+  <h2>{{ rapidos[filtros.rapido] }}</h2>
+  <div class="tabela-rolagem quadro-log quadro-empresas" tabindex="0"><table class="tabela-limpa">
+    <thead><tr><th class="num">Data</th><th>Título</th><th>Fornecedor (financeiro)</th><th>Banco</th><th class="num">Valor</th><th>Vincular a uma despesa em aberto</th></tr></thead>
+    <tbody>
+    {% for m in movs %}
+      <tr><td class="num sem-quebra">{{ m.data[8:10] }}/{{ m.data[5:7] }}</td><td>{{ m.titulo or '—' }}</td>
+        <td>{{ m.fornecedor }}<div class="dica sem-margem">{{ (m.historico_padrao or m.historico or '')[:80] }}</div></td>
+        <td>{{ m.banco }}</td><td class="num">{{ brl(dec(m.valor)) }}</td>
+        <td>{% if fechada %}<span class="dica">competência fechada</span>
+          {% elif m.candidatos %}<div class="lista-candidatos">{% for a in m.candidatos %}
+            <form method="post" action="{{ url_for('despesas_vincular') }}" class="candidato">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="cnpj" value="{{ cnpj }}">
+              <input type="hidden" name="competencia" value="{{ filtros.competencia }}"><input type="hidden" name="rapido" value="{{ filtros.rapido }}">
+              <input type="hidden" name="linha_id" value="{{ a.id }}"><input type="hidden" name="movimento_id" value="{{ m.id }}">
+              <button class="botao secundario pequeno" type="submit" title="Vincular este pagamento a esta despesa">Vincular</button>
+              <span>{{ a.fornecedor[:30] }} · nº {{ a.numero or '—' }} · {{ comp_br(a.competencia) }} · R$ {{ brl(dec(a.valor_parcela)) }}</span>
+            </form>{% endfor %}</div>
+          {% else %}<span class="dica">nenhuma despesa em aberto com valor ou fornecedor parecido</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="vazio">Nada aqui.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% else %}
+<div class="bloco">
+  <div class="tabela-rolagem quadro-log quadro-empresas" tabindex="0"><table class="tabela-limpa tabela-despesas">
+    <thead><tr><th>Fornecedor</th><th>Número</th><th>Natureza</th><th>D / C</th><th class="num">Emissão</th><th class="num">Parcela</th><th>Conferência</th><th>Baixa</th><th class="num"><span class="sr-only">Ações</span></th></tr></thead>
+    <tbody>
+    {% for l in lista %}
+      <tr>
+        <td>{{ l.fornecedor }}<div class="dica sem-margem">{{ l.cnpj_fornecedor }}</div></td>
+        <td>{{ l.numero or '—' }}</td>
+        <td>{{ (l.natureza or '')[:38] }}</td>
+        <td class="sem-quebra">{{ l.debito or '—' }} / {{ l.credito or '—' }}</td>
+        <td class="num sem-quebra">{{ (l.emissao or '')[8:10] }}/{{ (l.emissao or '')[5:7] }}</td>
+        <td class="num">{{ brl(dec(l.valor_parcela)) }}</td>
+        <td>{% if l.situacao == 'OK' %}<span class="etq st-pago">OK</span>{% elif l.situacao %}<span class="etq st-divergente">{{ l.situacao }}</span>{% else %}<span class="dica">—</span>{% endif %}</td>
+        <td class="sem-quebra">{% if l.data_baixa %}<span class="etq st-pago" title="R$ {{ brl(dec(l.valor_pago)) }} · {{ (l.vinculo or '').lower() }}">Pago {{ l.data_baixa[8:10] }}/{{ l.data_baixa[5:7] }}</span>
+          {% else %}<span class="etq st-aberto">Aberto</span>{% endif %}</td>
+        <td><div class="acoes-linha-icones">
+          {% if l.movimento_id and not fechada %}
+          <form method="post" action="{{ url_for('despesas_desvincular') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <input type="hidden" name="cnpj" value="{{ cnpj }}"><input type="hidden" name="competencia" value="{{ filtros.competencia }}">
+            <input type="hidden" name="linha_id" value="{{ l.id }}"><button class="botao-icone-linha" type="submit" title="Desfazer baixa" aria-label="Desfazer baixa">↺</button></form>
+          {% endif %}
+          <details class="popover"><summary class="botao-icone-linha" title="Origem e auditoria" aria-label="Origem e auditoria">ⓘ</summary>
+            <div class="caixa-suspensa"><dl>
+              <dt>Arquivo de origem</dt><dd>{{ l.arquivo_origem or '—' }}</dd>
+              <dt>Lançamento no ERP</dt><dd>{{ l.num_lancamento_erp or 'não localizado nos lançamentos importados' }}</dd>
+              <dt>Baixa bancária</dt><dd>{{ l.referencia_baixa or '—' }}{% if l.data_baixa %} · R$ {{ brl(dec(l.valor_pago)) }} ({{ (l.vinculo or '').lower() }}){% endif %}</dd>
+              {% if l.motivo %}<dt>Motivo</dt><dd>{{ l.motivo }}</dd>{% endif %}
+            </dl></div>
+          </details>
+        </div></td>
+      </tr>
+    {% else %}<tr><td colspan="9" class="vazio">Nenhuma linha com esses filtros.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
+{% if filtros.competencia %}
+<section class="bloco">
+  <h2>Trava da competência {{ comp_br(filtros.competencia) }}</h2>
+  {% if pode_travar %}
+  <form method="post" action="{{ url_for('despesas_competencia') }}" class="acoes">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="cnpj" value="{{ cnpj }}">
+    <input type="hidden" name="competencia" value="{{ filtros.competencia }}">
+    {% if fechada %}
+    <input type="hidden" name="acao" value="reabrir">
+    <input type="text" name="motivo" required minlength="5" maxlength="200" placeholder="Motivo para reabrir (obrigatório)" class="campo-desc">
+    <button class="botao botao-perigo pequeno" type="submit">Reabrir competência</button>
+    {% else %}
+    <input type="hidden" name="acao" value="fechar">
+    <input type="text" name="motivo" maxlength="200" placeholder="Observação (opcional)" class="campo-desc">
+    <button class="botao secundario pequeno" type="submit">Fechar competência</button>
+    {% endif %}
+  </form>
+  {% endif %}
+  <p class="dica">Fechada, a competência não aceita nova geração, importação de lançamentos ou movimento, vínculos nem
+    reaplicação de regras. Fechar/reabrir: Admin ou coordenador do Contábil.</p>
+  {% if eventos_comp %}<ul class="linha-tempo">{% for e in eventos_comp %}<li><span class="dica">{{ e.data_hora | data_br }}</span>
+    <strong>{{ e.usuario }}</strong> · {{ 'fechou' if e.acao == 'FECHOU' else 'reabriu' }}{% if e.motivo %}: <em>{{ e.motivo }}</em>{% endif %}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

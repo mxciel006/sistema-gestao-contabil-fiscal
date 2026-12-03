@@ -1,0 +1,128 @@
+{% from "_calc_macros.html" import moeda, pct, numero, data, caixa, calculadora_rapida %}
+<section class="bloco calc" id="calc-extras" data-calc="extras" {{ 'hidden' if aba != 'extras' }}>
+  <h2>Horas extras e adicional noturno</h2>
+  <script src="{{ estatico('pops.js') }}" defer></script>
+  {% call calculadora_rapida('extras') %}
+      <div class="grade-form">
+        {{ moeda('he_salario', 'Salário-base mensal') }}
+        {{ numero('he_divisor', 'Divisor mensal (horas)', 'Ex.: 220 (44 h/semana), 200 (40 h), 180 (36 h).', padrao='220') }}
+        {{ numero('he_h1', 'Horas extras – 1ª faixa', placeholder='ex.: 10') }}
+        {{ pct('he_p1', 'Adicional da 1ª faixa', padrao='50,00') }}
+        {{ numero('he_h2', 'Horas extras – 2ª faixa', 'Ex.: domingos e feriados.', placeholder='ex.: 4') }}
+        {{ pct('he_p2', 'Adicional da 2ª faixa', padrao='100,00') }}
+        {{ numero('he_hn', 'Horas noturnas', placeholder='ex.: 20') }}
+        {{ pct('he_pn', 'Adicional noturno', padrao='20,00') }}
+        {{ caixa('he_reduzida', 'Horas noturnas informadas em hora de relógio: converter para hora reduzida (60 ÷ 52,5)') }}
+        {{ numero('he_uteis', 'Dias úteis no mês', 'Para o reflexo no DSR.', placeholder='ex.: 25') }}
+        {{ numero('he_dsr', 'Domingos e feriados no mês', placeholder='ex.: 5') }}
+      </div>
+  {% endcall %}
+  <p class="dica">Valor-hora = salário ÷ divisor. Hora extra = valor-hora × (1 + adicional) × horas. Noturno = valor-hora × adicional × horas. DSR = (extras + noturno) ÷ dias úteis × domingos e feriados. Adicionais e divisor conforme a convenção coletiva.</p>
+</section>
+
+<section class="bloco calc" id="calc-ferias" data-calc="ferias" {{ 'hidden' if aba != 'ferias' }}>
+  <h2>Férias – integrais e proporcionais</h2>
+  {% call calculadora_rapida('ferias') %}
+      <div class="grade-form">
+        {{ moeda('fe_remuneracao', 'Remuneração mensal') }}
+        {{ moeda('fe_medias', 'Médias de variáveis', 'Horas extras, adicionais e comissões habituais (média do período).') }}
+        {{ numero('fe_avos', 'Avos de direito (1 a 12)', '12 = férias integrais.', padrao='12') }}
+        {{ numero('fe_faltas', 'Faltas injustificadas no período aquisitivo', 'Reduz os dias de direito (CLT art. 130).', padrao='0') }}
+        {{ caixa('fe_abono', 'Abono pecuniário: converter 1/3 dos dias de direito em dinheiro') }}
+      </div>
+  {% endcall %}
+  <p class="dica">Dias de direito pelas faltas (CLT art. 130): até 5 = 30 dias; 6 a 14 = 24; 15 a 23 = 18; 24 a 32 = 12; acima de 32 = sem direito. Proporcionais = dias × avos ÷ 12. Valores brutos, sem INSS e IRRF.</p>
+</section>
+
+<section class="bloco calc" id="calc-decimo" data-calc="decimo" {{ 'hidden' if aba != 'decimo' }}>
+  <h2>13º salário proporcional</h2>
+  {% call calculadora_rapida('decimo') %}
+      <div class="grade-form">
+        {{ moeda('dc_remuneracao', 'Remuneração mensal') }}
+        {{ moeda('dc_medias', 'Médias de variáveis') }}
+        {{ data('dc_admissao', 'Admissão', 'Deixe em branco se foi admitido antes do ano.') }}
+        {{ data('dc_saida', 'Desligamento ou data-base', 'Em branco = 31/12 (ano inteiro).') }}
+        {{ numero('dc_ano', 'Ano', 'Usado quando as datas estiverem em branco.', placeholder='ex.: 2026') }}
+        {{ numero('dc_avos', 'Avos (opcional)', 'Preencha para informar os avos à mão (ignora as datas).') }}
+        {{ moeda('dc_adiantamento', '1ª parcela já paga (opcional)') }}
+      </div>
+  {% endcall %}
+  <p class="dica">Conta 1/12 por mês do ano com 15 dias ou mais trabalhados. 13º = (remuneração + médias) ÷ 12 × avos. Valores brutos, sem INSS e IRRF.</p>
+</section>
+
+<section class="bloco calc" id="calc-encargos" data-calc="encargos" {{ 'hidden' if aba != 'encargos' }}>
+  <h2>Encargos sobre a folha – FGTS e INSS</h2>
+  {% call calculadora_rapida('encargos') %}
+      <div class="grade-form">
+        {{ moeda('en_bruto', 'Remuneração bruta') }}
+        {{ pct('en_fgts', 'FGTS', 'Ex.: 8% (2% para aprendiz).', padrao='8,00') }}
+        {{ pct('en_patronal', 'INSS patronal (CPP)', 'Zere para optantes do Simples fora do Anexo IV; confira desoneração.', padrao='20,00') }}
+        {{ pct('en_rat', 'RAT/GILRAT ajustado (RAT × FAP)', 'Conforme o CNAE e o FAP da empresa.') }}
+        {{ pct('en_terceiros', 'Terceiros (outras entidades)', 'Conforme o FPAS da empresa.') }}
+      </div>
+      <h3>Tabela de desconto do empregado (progressiva)</h3>
+      <div class="grade-form">
+        {{ moeda('en_t1', 'Faixa 1 até', padrao='1.518,00') }}{{ pct('en_a1', 'Alíquota 1', padrao='7,50') }}
+        {{ moeda('en_t2', 'Faixa 2 até', padrao='2.793,88') }}{{ pct('en_a2', 'Alíquota 2', padrao='9,00') }}
+        {{ moeda('en_t3', 'Faixa 3 até', padrao='4.190,83') }}{{ pct('en_a3', 'Alíquota 3', padrao='12,00') }}
+        {{ moeda('en_t4', 'Faixa 4 até (teto)', padrao='8.157,41') }}{{ pct('en_a4', 'Alíquota 4', padrao='14,00') }}
+      </div>
+      <p class="dica sem-margem">Preenchida com a tabela de 2025 como ponto de partida: confira e atualize para a tabela vigente.</p>
+  {% endcall %}
+  <p class="dica">Encargos da empresa = bruto × (FGTS + patronal + RAT + terceiros). Desconto do empregado pela tabela progressiva (cada faixa sobre a parte do salário dentro dela), limitado ao teto. Simulação: não considera desoneração, compensações nem salário-família/maternidade.</p>
+</section>
+
+{% from "_calc_etapas.html" import cabecalho, indicadores, etapa, lista %}
+{% set dias = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"] %}
+<section class="bloco calc calc-planilha" id="calc-escala" data-calc="escala" {{ 'hidden' if aba != 'escala' }}
+         data-url-excel="{{ url_for('calculos_excel', setor='dp') }}" data-csrf="{{ csrf_token() }}"
+         data-feriados='{{ feriados_nacionais|tojson }}'>
+  {% call cabecalho('Escala 5x2 – planejamento semanal e projeção do mês', 'Cada pessoa trabalha 5 dias e folga 2. Simulação livre: nada é gravado no sistema; o rascunho fica só neste navegador.') %}
+    <div class="grade-form">
+      <div><label for="es_jornada">Jornada semanal</label>
+        <select id="es_jornada" data-campo="es_jornada"><option value="44" selected>44h</option><option value="42">42h</option><option value="40">40h</option></select></div>
+      <div><label>Carga diária</label><output class="cp-saida" data-saida="carga">–</output><p class="dica sem-margem">Jornada semanal ÷ 5.</p></div>
+      <div><label>Referência mensal</label><output class="cp-saida" data-saida="mensal">–</output><p class="dica sem-margem">Carga diária × 25 (5 semanas).</p></div>
+      <div><label for="es_comp">Mês e ano</label><input type="month" id="es_comp" data-campo="es_comp"><p class="dica sem-margem">Usado na projeção do mês.</p></div>
+    </div>
+  {% endcall %}
+
+  {{ indicadores([("pessoas", "Pessoas cadastradas", ""), ("falta", "Dias com falta de pessoal", "de Seg a Dom"), ("pendencias", "Pendências de preenchimento", "cargos e colaboradores")]) }}
+
+  {% call etapa(1, 'Demanda mínima por cargo', 'Informe o mínimo de pessoas por dia. Digite 0 quando o cargo não for necessário no dia.', 'es-etapa-cargos') %}
+    {{ lista('cargos', [('Cargo', 'cp-col-nome'), ('Seg', 'cp-col-dia'), ('Ter', 'cp-col-dia'), ('Qua', 'cp-col-dia'), ('Qui', 'cp-col-dia'), ('Sex', 'cp-col-dia'), ('Sáb', 'cp-col-dia'), ('Dom', 'cp-col-dia'), ('Conferência', 'cp-col-st')], 'Adicionar cargo') }}
+  {% endcall %}
+
+  {% call etapa(2, 'Colaboradores e folgas', 'Preencha o nome, escolha o cargo e dois dias diferentes de folga. Cadastro com aviso fica fora das contas até ser corrigido.', 'es-etapa-pessoas') %}
+    {{ lista('pessoas', [('Nome', 'cp-col-nome'), ('Cargo', 'cp-col-sel'), ('Folga 1', 'cp-col-folga'), ('Folga 2', 'cp-col-folga'), ('Semana (Seg a Dom)', 'cp-col-semana'), ('Horas/semana', 'cp-col-num'), ('Jornada', 'cp-col-st'), ('Conferência', 'cp-col-st')], 'Adicionar colaborador') }}
+  {% endcall %}
+
+  {% call etapa(3, 'Cobertura por cargo e diagnóstico da semana', 'Pessoas escaladas por dia contra o mínimo do cargo. Vermelho indica falta de pessoal.', 'es-etapa-cobertura') %}
+    <div class="tabela-rolagem"><table class="cp-tabela" data-saida="cobertura">
+      <thead><tr><th>Cargo</th><th class="num">Na escala</th><th class="num">Mín. teórico</th>{% for d in dias %}<th class="num">{{ d }}</th>{% endfor %}<th>Situação</th></tr></thead>
+      <tbody></tbody>
+      <tfoot><tr><th colspan="3">Situação do dia</th>{% for d in dias %}<td class="num" data-dia="{{ loop.index0 }}"></td>{% endfor %}<td></td></tr></tfoot>
+    </table></div>
+    <p class="dica">Mínimo teórico = maior entre o maior mínimo diário e a soma dos mínimos de Seg a Dom ÷ 5 (arredondada para cima), pois cada pessoa trabalha 5 dias. Cobertura mostrada como escalados/mínimo.</p>
+  {% endcall %}
+
+  {% call etapa(4, 'Projeção do mês por colaborador', 'Dias de trabalho (T) e folga (F) no mês escolhido. Clique no nome para ver o calendário.', 'es-etapa-mes') %}
+    <div class="cp-mes" data-saida="mes"></div>
+    <p class="dica">Horas previstas = dias de trabalho no mês × carga diária. Feriados nacionais aparecem destacados, mas contam como dia de trabalho (como na planilha); trate-os conforme a convenção da empresa.</p>
+  {% endcall %}
+
+  <template id="cp-modelo-cargos">
+    <tr><td><input type="text" data-col="nome" maxlength="60" placeholder="ex.: Caixa" aria-label="Cargo"></td>
+      {% for d in dias %}<td><input type="text" class="cp-dia" data-col="min" data-dia="{{ loop.index0 }}" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Mínimo {{ d }}"></td>{% endfor %}
+      <td data-saida="st"></td>
+      <td><button type="button" class="botao-icone-linha nao-imprimir" data-acao="remover" title="Remover cargo" aria-label="Remover cargo">×</button></td></tr>
+  </template>
+  <template id="cp-modelo-pessoas">
+    <tr><td><input type="text" data-col="nome" maxlength="80" placeholder="Nome" aria-label="Nome"></td>
+      <td><select data-col="cargo" aria-label="Cargo"><option value="">Escolha…</option></select></td>
+      <td><select data-col="f1" aria-label="Folga 1"><option value="">–</option>{% for d in dias %}<option>{{ d }}</option>{% endfor %}</select></td>
+      <td><select data-col="f2" aria-label="Folga 2"><option value="">–</option>{% for d in dias %}<option>{{ d }}</option>{% endfor %}</select></td>
+      <td data-saida="semana"></td><td class="num" data-saida="horas"></td><td data-saida="jornada"></td><td data-saida="st"></td>
+      <td><button type="button" class="botao-icone-linha nao-imprimir" data-acao="remover" title="Remover colaborador" aria-label="Remover colaborador">×</button></td></tr>
+  </template>
+</section>

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block titulo %}Conciliação de Despesas · movimento bancário{% endblock %}
+{% block conteudo %}
+<h1>Movimento bancário</h1>
+<div class="grade-2">
+  <section class="bloco">
+    <h2>Importar</h2>
+    <form method="post" action="{{ url_for('despesas_movimento') }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="cnpj" value="{{ cnpj }}">
+      <input class="campo-arquivo" type="file" name="arquivo" accept=".xlsx,.xls" required>
+      <div class="acoes"><button class="botao" type="submit">Importar e conciliar</button></div>
+    </form>
+    <p class="dica">Relatório de movimento do sistema financeiro (Data, Título, Apelido, Banco, Histórico, Crédito, Débito, Saldo).
+      Só os pagamentos entram na conciliação; recebimentos ficam registrados e ignorados. Reenviar o mesmo arquivo não
+      duplica nada e não desfaz baixas já feitas.</p>
+  </section>
+  <section class="bloco">
+    <h2>Parâmetros da conciliação automática</h2>
+    {% if pode_param %}
+    <form method="post" action="{{ url_for('despesas_parametros') }}" class="filtros">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div><label for="dias">Janela (± dias úteis do vencimento)</label><input type="number" id="dias" name="dias" min="0" max="30" value="{{ dias }}"></div>
+      <div><label for="tolerancia">Diferença aceita (R$)</label><input type="text" id="tolerancia" name="tolerancia" value="{{ '%.2f' | format(tol) | replace('.', ',') }}"></div>
+      <div class="acoes"><button class="botao secundario pequeno" type="submit">Salvar</button></div>
+    </form>
+    {% else %}<p>Janela de ±{{ dias }} dias úteis e diferença de até R$ {{ '%.2f' | format(tol) | replace('.', ',') }}.</p>{% endif %}
+    <p class="dica">Casa por (1) número do título = número da despesa e valor; (2) fornecedor parecido e valor, dentro da
+      janela. Vínculos feitos à mão nunca são desfeitos pela conciliação automática.</p>
+  </section>
+</div>
+
+{% if resumo %}
+<section class="bloco bloco-temporaria">
+  <h2>Resultado da importação</h2>
+  <div class="totais-linha">
+    {% for rot, k in [('Linhas lidas', 'lidas'), ('Pagamentos', 'pagamentos'), ('Recebimentos (ignorados)', 'recebimentos'),
+        ('Repetidas descartadas', 'duplicadas'), ('Novos', 'novos'), ('Atualizados', 'atualizados'), ('Mantidos', 'mantidos'),
+        ('Casados com despesa', 'casados'), ('Valor divergente', 'divergentes'), ('Sem despesa', 'sem_despesa'),
+        ('Em competência fechada', 'bloqueados'), ('Sem histórico', 'sem_historico'), ('Sem título', 'sem_titulo')] %}
+    <span class="total-chip"><small>{{ rot }}</small><strong>{{ resumo[k] }}</strong></span>
+    {% endfor %}
+  </div>
+  <p class="dica">Os pagamentos que não casaram estão em Linhas e baixas &gt; "Saídas bancárias sem despesa", para vincular em 1 clique.</p>
+</section>
+{% endif %}
+
+<section class="bloco">
+  <form method="get" action="{{ url_for('despesas_movimento') }}" class="filtros">
+    <div><label for="competencia">Competência</label><select id="competencia" name="competencia"><option value="">Todas</option>{% for c in comps %}<option value="{{ c }}" {{ 'selected' if c == comp }}>{{ comp_br(c) }}</option>{% endfor %}</select></div>
+    <div><label for="situacao">Situação</label><select id="situacao" name="situacao"><option value="">Todas</option>
+      {% for s, r in [('CASADO', 'Casado'), ('SEM_DESPESA', 'Sem despesa'), ('DIVERGENTE', 'Divergente'), ('IGNORADO', 'Recebimento (ignorado)')] %}<option value="{{ s }}" {{ 'selected' if s == situacao }}>{{ r }}</option>{% endfor %}</select></div>
+    <div><label for="busca">Buscar</label><input type="text" id="busca" name="busca" value="{{ busca }}"></div>
+    <div class="acoes"><button class="botao pequeno" type="submit">Filtrar</button></div>
+  </form>
+  <div class="tabela-rolagem quadro-log quadro-empresas espaco-acima" tabindex="0"><table class="tabela-limpa">
+    <thead><tr><th>Data</th><th>Título</th><th>Fornecedor</th><th>Banco</th><th>Histórico</th><th class="num">Valor</th><th>Situação</th><th>Origem</th></tr></thead>
+    <tbody>
+    {% for m in lista %}
+      <tr><td class="sem-quebra">{{ m.data[8:10] }}/{{ m.data[5:7] }}/{{ m.data[:4] }}</td><td>{{ m.titulo or '—' }}</td><td>{{ m.fornecedor }}</td><td>{{ m.banco }}</td>
+        <td>{{ (m.historico_padrao or m.historico or '')[:70] }}{% if m.categoria %} <span class="etq etq-ROTINA">{{ m.categoria }}</span>{% endif %}</td>
+        <td class="num">{{ '-' if m.tipo == 'PAGAMENTO' }}{{ '%.2f' | format(dec(m.valor)) | replace('.', ',') }}</td>
+        <td><span class="etq {{ {'CASADO': 'etq-LOGIN_OK', 'SEM_DESPESA': 'etq-conf-SEM', 'DIVERGENTE': 'etq-conf-PENDENTE'}.get(m.situacao, '') }}">{{ m.situacao.replace('_', ' ').lower() }}</span></td>
+        <td class="dica">{{ m.arquivo_origem }} · linha {{ m.linha_arquivo }}</td></tr>
+    {% else %}<tr><td colspan="8" class="vazio">Nenhum movimento importado.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

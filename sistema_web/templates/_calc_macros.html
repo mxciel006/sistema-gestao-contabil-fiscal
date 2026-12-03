@@ -1,0 +1,76 @@
+{# Campos e blocos comuns das telas Cálculos (Contábil, Fiscal e DP). "padrao" = valor sugerido, que o Limpar restaura. #}
+{% macro moeda(id, rotulo, dica='', padrao='') %}
+<div><label for="{{ id }}">{{ rotulo }}</label>
+  <span class="campo-unidade"><span class="unidade">R$</span><input type="text" id="{{ id }}" data-campo="{{ id }}" data-tipo="moeda" inputmode="decimal" autocomplete="off" placeholder="0,00" value="{{ padrao }}"></span>
+  {% if dica %}<p class="dica sem-margem">{{ dica }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro pct(id, rotulo, dica='', padrao='') %}
+<div><label for="{{ id }}">{{ rotulo }}</label>
+  <span class="campo-unidade unidade-fim"><input type="text" id="{{ id }}" data-campo="{{ id }}" data-tipo="pct" inputmode="decimal" autocomplete="off" placeholder="0,00" value="{{ padrao }}"><span class="unidade">%</span></span>
+  {% if dica %}<p class="dica sem-margem">{{ dica }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro numero(id, rotulo, dica='', padrao='', placeholder='') %}
+<div><label for="{{ id }}">{{ rotulo }}</label>
+  <input type="text" id="{{ id }}" data-campo="{{ id }}" data-tipo="numero" inputmode="decimal" autocomplete="off" placeholder="{{ placeholder }}" value="{{ padrao }}">
+  {% if dica %}<p class="dica sem-margem">{{ dica }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro data(id, rotulo, dica='') %}
+<div><label for="{{ id }}">{{ rotulo }}</label><input type="date" id="{{ id }}" data-campo="{{ id }}">
+  {% if dica %}<p class="dica sem-margem">{{ dica }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro opcoes(id, rotulo, itens, dica='') %}
+<div><label for="{{ id }}">{{ rotulo }}</label>
+  <select id="{{ id }}" data-campo="{{ id }}">{% for k, v in itens %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+  {% if dica %}<p class="dica sem-margem">{{ dica }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro caixa(id, rotulo, marcada=False) %}
+<label class="opcao largo"><input type="checkbox" id="{{ id }}" data-campo="{{ id }}" {{ 'checked' if marcada }}> {{ rotulo }}</label>
+{% endmacro %}
+{% macro rodape_calc() %}
+<div class="acoes">
+  <button type="button" class="botao" data-acao="calcular">Calcular</button>
+  <button type="button" class="botao secundario" data-acao="limpar">Limpar</button>
+  <button type="button" class="botao secundario" data-acao="copiar">Copiar resultado</button>
+  <span class="dica sem-margem calc-status" aria-live="polite"></span>
+</div>
+{% endmacro %}
+{% macro saida() %}
+<div class="calc-resultado">
+  <div class="kpis calc-kpis"></div>
+  <h3>Memória de cálculo</h3>
+  <pre class="calc-memoria">Preencha os campos: o resultado aparece aqui enquanto você digita.</pre>
+</div>
+{% endmacro %}
+{% macro modelo_linha(nome, rotulo_nome, placeholder_nome, rotulo_valor) %}
+<template id="modelo-linha-{{ nome }}">
+  <tr><td><input type="text" data-col="nome" maxlength="60" placeholder="{{ placeholder_nome }}" aria-label="{{ rotulo_nome }}"></td>
+    <td><span class="campo-unidade unidade-fim"><input type="text" data-col="valor" data-tipo="pct" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="{{ rotulo_valor }}"><span class="unidade">%</span></span></td>
+    <td><button type="button" class="botao-icone-linha" data-acao="remover" title="Remover linha" aria-label="Remover linha">×</button></td></tr>
+</template>
+{% endmacro %}
+
+{# Estrutura das calculadoras rápidas do Fiscal e do DP. #}
+{% macro calculadora_rapida(chave) %}
+  <div class="grade-2 calc-piloto">
+    <section class="calc-entradas" aria-labelledby="entradas-{{ chave }}">
+      <h3 id="entradas-{{ chave }}">Entradas</h3>
+      {{ caller() }}
+      <div class="acoes nao-imprimir">
+        <button type="button" class="botao" data-acao="calcular">{{ icone('calc-calculator') }} Calcular</button>
+        <button type="button" class="botao secundario" data-acao="limpar">{{ icone('calc-eraser') }} Limpar</button>
+      </div>
+    </section>
+    <section class="calc-leitura" aria-labelledby="resultado-{{ chave }}">
+      <h3 id="resultado-{{ chave }}">Resultado</h3>
+      {{ saida() }}
+      <div class="calc-acoes nao-imprimir" role="group" aria-labelledby="acoes-{{ chave }}">
+        <h3 id="acoes-{{ chave }}">Ações</h3>
+        <div class="acoes">
+          <button type="button" class="botao secundario" data-acao="copiar">{{ icone('calc-copy') }} Copiar resumo</button>
+          <button type="button" class="botao secundario" data-imprimir>{{ icone('calc-printer') }} Imprimir / PDF</button>
+        </div>
+        <span class="dica calc-status" aria-live="polite"></span>
+      </div>
+    </section>
+  </div>
+{% endmacro %}

@@ -1,0 +1,72 @@
+<section class="calc calc-planilha confronto" id="calc-confronto" data-calc="confronto" {% if aba != 'confronto' %}hidden{% endif %}
+ data-previa="{{ url_for('confronto_previa') }}" data-executar="{{ url_for('confronto_executar') }}" data-excel="{{ url_for('confronto_excel') }}"
+ data-word="{{ url_for('confronto_word') }}" data-csrf="{{ csrf_token() }}">
+  <div class="cp-topo"><div><h2>Confronto de NF-e</h2><p class="dica">Busca NF-e × Escrita Fiscal / SPED · modelo 55</p></div>
+    <button type="button" class="botao secundario" data-nfe="limpar">Limpar sessão</button></div>
+  <div class="cp-parametros">
+    <label>Busca NF-e · NF-es Baixadas (.csv)<input type="file" data-nfe="busca-rapida" accept=".csv"></label>
+    <label>SPED Fiscal (.txt)<input type="file" data-nfe="sped-rapido" accept=".txt"></label>
+    <div class="acoes"><button type="button" class="botao" data-nfe="conferir">Conferir</button></div>
+  </div>
+  <details><summary>CSVs complementares do Busca NF-e (opcional)</summary>
+    <p class="dica">Exportações originais do mesmo CNPJ e período. Ao conferir Entradas, envie o CSV de NF-es Baixadas de <strong>Saídas</strong>: as entradas de emissão própria (IND_EMIT = 0) ficam lá. Canceladas, Aguardando download e BOX-e da mesma operação também entram no cruzamento e explicam o motivo.</p>
+    <label>Até 4 CSVs<input type="file" data-nfe="complementares" accept=".csv" multiple></label>
+  </details>
+  <details><summary>Anexar XMLs de NF-e (opcional)</summary>
+    <label>XMLs para conferir o valor total<input type="file" data-nfe="xmls" accept=".xml" multiple></label>
+  </details>
+  <details data-nfe="avancado"><summary>Importação avançada</summary>
+  <div class="cp-parametros">
+    <label>CNPJ da empresa<input data-nfe="cnpj" inputmode="numeric" placeholder="14 dígitos" maxlength="18"></label>
+    <label>Competência<input data-nfe="competencia" type="month"></label>
+  </div>
+  <section class="cp-etapa"><h3>1. Importar e conferir os arquivos</h3>
+    <p class="dica">Para conferir Entradas e Saídas juntas, adicione os CSVs por categoria e o TXT do SPED do mesmo CNPJ. Limites: 16 arquivos, 10 MB por arquivo, 30 MB e 50.000 registros no total.</p>
+    <p class="dica">Para relatórios, escolha a aba e o cabeçalho, confira a prévia e mapeie as colunas. A chave deve estar armazenada como texto. Data de download não é emissão. Situação sem coluna fica desconhecida, salvo confirmação explícita de que o relatório contém somente ativas ou canceladas.</p>
+    <label class="botao secundario nfe-adicionar">Adicionar arquivos<input type="file" data-nfe="arquivos" accept=".csv,.txt,.xls,.xlsx" multiple></label>
+    <div data-nfe="lista"></div>
+  </section>
+  <div class="acoes"><button type="button" class="botao" data-nfe="executar">Executar confronto</button></div>
+  </details>
+  <p role="status" aria-live="polite" data-nfe="mensagem"></p>
+  <div data-nfe="resultado" hidden>
+    <div data-nfe="kpis"></div>
+    <div data-nfe="quadro" hidden></div>
+    <details class="nfe-abordagem" data-nfe="abordagem" hidden>
+      <summary><span class="nfe-abordagem-titulo">Sugestão de abordagem ao cliente</span>
+        <span class="nfe-abordagem-resumo" data-nfe="abordagem-resumo"></span></summary>
+      <div class="nfe-abordagem-topo">
+        <p class="dica">Só nesta tela: não vai para o Word. Confira, ajuste se quiser e envie junto com o relatório em anexo.</p>
+        <div class="nfe-abordagem-canais" role="tablist" aria-label="Canal da mensagem">
+          <button type="button" role="tab" class="nfe-canal" data-canal="whatsapp" aria-selected="true">WhatsApp</button>
+          <button type="button" role="tab" class="nfe-canal" data-canal="email" aria-selected="false">E-mail</button>
+        </div>
+      </div>
+      <p class="msg msg-sucesso" data-nfe="abordagem-aviso" hidden></p>
+      <div data-nfe="abordagem-conteudo">
+        <label data-nfe="abordagem-assunto-campo" hidden>Assunto
+          <span class="nfe-assunto"><input type="text" data-nfe="abordagem-assunto">
+          <button type="button" class="botao secundario" data-copiar="abordagem-assunto">Copiar assunto</button></span></label>
+        <label>Mensagem<textarea data-nfe="abordagem-texto" rows="14" spellcheck="true"></textarea></label>
+        <div class="acoes"><button type="button" class="botao" data-copiar="abordagem-texto">Copiar mensagem</button>
+          <span class="nfe-copiado" data-nfe="abordagem-copiado" role="status" aria-live="polite"></span></div>
+      </div>
+    </details>
+    <div class="acoes">
+      <button type="button" class="botao secundario" data-nfe="excel" disabled>Exportar Excel</button>
+      <button type="button" class="botao secundario" data-nfe="word" disabled>Gerar Correção (Word)</button>
+    </div>
+    <div class="msg msg-aviso" data-nfe="avisos"></div>
+    <p class="dica">Bateu indica que a chave aparece nos dois arquivos enviados.</p>
+    <div class="cp-parametros">
+      <label>Operação<select data-nfe="operacao"><option value="">Todas</option><option>Entrada</option><option>Saída</option></select></label>
+      <label>Natureza do motivo<select data-nfe="natureza"><option value="">Todas</option><option value="acao">Ação / correção</option><option value="conferir">Conferir</option><option value="esperado">Não é erro</option></select></label>
+      <label>Motivo identificado<select data-nfe="motivo"><option value="">Todos</option></select></label>
+      <label>Pesquisar nota, fornecedor ou CNPJ<input type="search" data-nfe="pesquisa"></label>
+    </div>
+    <p data-nfe="contagem" class="dica"></p>
+    <div class="tabela-rolagem"><table><thead><tr><th>Operação / número</th><th>Chave</th><th>Fornecedor / Participante</th><th>Resultado</th><th>Motivo identificado</th><th>Valor CSV/XML / SPED</th><th>Datas</th></tr></thead><tbody data-nfe="linhas"></tbody></table></div>
+    <div class="acoes"><button class="botao secundario" type="button" data-nfe="anterior">Anterior</button><button class="botao secundario" type="button" data-nfe="proxima">Próxima</button></div>
+    <details><summary data-nfe="invalidadas-titulo">Linhas inválidas</summary><div data-nfe="invalidadas"></div></details>
+  </div>
+</section>

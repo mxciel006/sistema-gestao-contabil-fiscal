@@ -1,0 +1,226 @@
+{% from "_calc_macros.html" import moeda, pct, numero, opcoes, caixa, calculadora_rapida %}
+{% if 'difal' in abas_visiveis %}{# oculta desde 03/12/2026: volta se a aba voltar para app.ABAS_CALCULOS #}
+<section class="bloco calc" id="calc-difal" data-calc="difal" {{ 'hidden' if aba != 'difal' }}>
+  <h2>DIFAL – diferencial de alíquota (MG e SP)</h2>
+  <script src="{{ estatico('pops.js') }}" defer></script>
+  {% call calculadora_rapida('difal') %}
+      <div class="grade-form">
+        {{ opcoes('df_origem', 'UF de origem', [('SP', 'SP'), ('MG', 'MG')]) }}
+        {{ opcoes('df_destino', 'UF de destino', [('MG', 'MG'), ('SP', 'SP')]) }}
+        {{ opcoes('df_destinatario', 'Destinatário', [('nao_contribuinte', 'Consumidor final não contribuinte'), ('contribuinte', 'Contribuinte (uso, consumo ou ativo)')]) }}
+        {{ opcoes('df_origem_merc', 'Mercadoria', [('nacional', 'Nacional (interestadual 12%)'), ('importada', 'Importada / Res. SF 13/2012 (4%)')]) }}
+        {{ moeda('df_valor', 'Valor da operação', 'Base da operação: produtos + frete, seguro, IPI e demais despesas que integram a base.') }}
+        {{ pct('df_inter', 'Alíquota interestadual', 'Preenchida pela UF e pela mercadoria; pode alterar.', padrao='12,00') }}
+        {{ pct('df_interna', 'Alíquota interna do destino', 'Alíquota geral 18% em MG e em SP; altere se o produto tiver alíquota própria.', padrao='18,00') }}
+        {{ pct('df_fcp', 'Fundo de Combate à Pobreza (FCP)', 'Só para produtos sujeitos ao FCP no destino.') }}
+        {{ opcoes('df_metodo', 'Base de cálculo', [('dupla', 'Base dupla (ICMS por dentro do destino)'), ('unica', 'Base única')]) }}
+      </div>
+  {% endcall %}
+  <p class="dica">Base dupla: retira o ICMS de origem e inclui o ICMS do destino na base. Base única: valor × (interna − interestadual). Confira na legislação da UF de destino o método, a alíquota do produto, o FCP e eventuais benefícios. Entre SP e MG a operação interestadual é de 12% (4% para importados).</p>
+</section>
+{% endif %}
+
+{% if 'st' in abas_visiveis %}{# oculta desde 03/12/2026: volta se a aba voltar para app.ABAS_CALCULOS #}
+<section class="bloco calc" id="calc-st" data-calc="st" {{ 'hidden' if aba != 'st' }}>
+  <h2>ICMS-ST – substituição tributária</h2>
+  {% call calculadora_rapida('st') %}
+      <div class="grade-form">
+        {{ moeda('st_valor', 'Valor dos produtos') }}
+        {{ moeda('st_ipi', 'IPI') }}
+        {{ moeda('st_despesas', 'Frete, seguro e outras despesas') }}
+        {{ pct('st_mva', 'MVA original', 'Conforme o protocolo/convênio ou a legislação do produto.') }}
+        {{ pct('st_interna', 'Alíquota interna do destino', padrao='18,00') }}
+        {{ pct('st_inter', 'Alíquota da operação própria', 'Interestadual (12% ou 4%) ou a interna, se a operação for dentro do estado.', padrao='12,00') }}
+        {{ caixa('st_ajustada', 'Usar MVA ajustada (operação interestadual com alíquota interestadual menor que a interna)') }}
+      </div>
+  {% endcall %}
+  <p class="dica">Base ST = (produtos + IPI + despesas) × (1 + MVA). ICMS-ST = Base ST × alíquota interna − ICMS próprio. MVA ajustada = [(1 + MVA original) × (1 − alíq. interestadual) ÷ (1 − alíq. interna)] − 1. Redução de base e benefícios não são considerados.</p>
+</section>
+{% endif %}
+
+{% if 'simples' in abas_visiveis %}{# oculta desde 03/12/2026: volta se a aba voltar para app.ABAS_CALCULOS #}
+<section class="bloco calc" id="calc-simples" data-calc="simples" {{ 'hidden' if aba != 'simples' }}>
+  <h2>Simples Nacional – alíquota efetiva</h2>
+  {% call calculadora_rapida('simples') %}
+      <div class="grade-form">
+        {{ moeda('sn_rbt12', 'RBT12', 'Receita bruta dos 12 meses anteriores ao período de apuração.') }}
+        {{ pct('sn_nominal', 'Alíquota nominal', 'Da faixa do anexo em que o RBT12 se enquadra.') }}
+        {{ moeda('sn_deduzir', 'Parcela a deduzir', 'Da mesma faixa do anexo.') }}
+        {{ moeda('sn_receita', 'Receita do mês (opcional)', 'Para estimar o valor do DAS.') }}
+      </div>
+  {% endcall %}
+  <p class="dica">Alíquota efetiva = (RBT12 × alíquota nominal − parcela a deduzir) ÷ RBT12. A faixa, o anexo, o fator R, a segregação de receitas (ST, monofásicos, ISS retido) e o início de atividade ficam por conta de quem calcula.</p>
+</section>
+{% endif %}
+
+{% if 'retencoes' in abas_visiveis %}{# oculta desde 03/12/2026: volta se a aba voltar para app.ABAS_CALCULOS #}
+<section class="bloco calc" id="calc-retencoes" data-calc="retencoes" {{ 'hidden' if aba != 'retencoes' }}>
+  <h2>Retenções na fonte – CSRF, IRRF e ISS</h2>
+  {% call calculadora_rapida('retencoes') %}
+      <div class="grade-form">
+        {{ moeda('rf_valor', 'Valor do serviço (nota)') }}
+        {{ pct('rf_pis', 'PIS', padrao='0,65') }}
+        {{ pct('rf_cofins', 'COFINS', padrao='3,00') }}
+        {{ pct('rf_csll', 'CSLL', padrao='1,00') }}
+        {{ pct('rf_irrf', 'IRRF', 'Ex.: 1,5% (serviços profissionais) ou 1% (limpeza, conservação, segurança…).', padrao='1,50') }}
+        {{ pct('rf_iss', 'ISS', 'Alíquota do município, se o ISS for retido pelo tomador.') }}
+      </div>
+  {% endcall %}
+  <p class="dica">Percentuais sugeridos editáveis: zere o tributo que não se aplica ao serviço ou ao prestador (ex.: optante do Simples, imunes, isentos). Confira a hipótese de retenção, a dispensa de valores pequenos e o código de receita antes de recolher.</p>
+</section>
+{% endif %}
+
+{% from "_calc_etapas.html" import cabecalho, indicadores, etapa, lista %}
+{% macro campo(f, rotulo, tipo='texto', dica='', largo=False) %}
+<div{% if largo %} class="largo"{% endif %}><label>{{ rotulo }}
+  {% if tipo == 'moeda' %}<span class="campo-unidade"><span class="unidade">R$</span><input type="text" data-f="{{ f }}" inputmode="decimal" autocomplete="off" placeholder="0,00"></span>
+  {% elif tipo == 'pct' %}<span class="campo-unidade unidade-fim"><input type="text" data-f="{{ f }}" inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="unidade">%</span></span>
+  {% elif tipo == 'data' %}<input type="date" data-f="{{ f }}">
+  {% else %}<input type="text" data-f="{{ f }}" maxlength="{{ 200 if largo else 60 }}" autocomplete="off">{% endif %}</label>
+  {% if dica %}<p class="dica sem-margem">{{ dica }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro escolha(f, rotulo, itens, dica='') %}
+<div><label>{{ rotulo }}<select data-f="{{ f }}">{% for v in itens %}<option>{{ v }}</option>{% endfor %}</select></label>
+  {% if dica %}<p class="dica sem-margem">{{ dica }}</p>{% endif %}</div>
+{% endmacro %}
+<section class="bloco calc calc-planilha" id="calc-stnf" data-calc="stnf" {{ 'hidden' if aba != 'stnf' }}
+         data-url-excel="{{ url_for('calculos_excel', setor='fiscal') }}" data-csrf="{{ csrf_token() }}"
+         data-url-historico="{{ url_for('mva_historico') }}" data-url-historico-salvar="{{ url_for('mva_historico_salvar') }}">
+  {% call cabecalho('ICMS-ST por NF – memória de cálculo, MVA ajustado e conferência', 'Simulação livre: itens e notas ficam só neste navegador; o histórico de MVA é compartilhado pela equipe do Fiscal. Calcule somente operações juridicamente enquadradas.', [('importar', 'Importar XML')]) %}
+    <input type="file" accept=".xml,text/xml,application/xml" multiple hidden data-xml>
+    <p class="dica sem-margem">Importar XML aceita NF-e autorizada (nfeProc, modelo 55), uma ou várias de uma vez. Itens já importados (mesma chave e item) não entram de novo. Também é possível lançar itens à mão na etapa 1.</p>
+  {% endcall %}
+
+  {{ indicadores([("produtos", "Total produtos", ""), ("base", "Base de cálculo ST", ""), ("st", "Total ICMS-ST", ""), ("recolher", "ST a recolher", "informado por item"), ("total", "Total final NF", "")]) }}
+
+  {% call etapa(1, 'Notas e itens', 'Clique em Detalhes para ver e editar todos os campos, a memória de cálculo e o comparativo com o XML.', 'stnf-etapa-itens') %}
+    <div class="cp-notas" data-saida="notas"></div>
+    {{ lista('itens', [('Nº', 'cp-col-num'), ('NF', ''), ('Descrição', 'cp-col-nome'), ('NCM', ''), ('CST/CSOSN', ''), ('Valor (R$)', 'num'), ('MVA ajust.', 'num'), ('Base ST (R$)', 'num'), ('ICMS-ST (R$)', 'num'), ('Situação', 'cp-col-st'), ('', '')], 'Adicionar item') }}
+  {% endcall %}
+
+  {% call etapa(2, 'MVA ajustado (calculadora rápida e histórico)', 'MVA ajustado = ((1 + MVA ST) × (1 − alíq. interestadual) ÷ (1 − alíq. interna) − 1) × 100. Resultado menor que a MVA original é recusado (em vermelho), como na planilha.', 'stnf-etapa-mva') %}
+    <div class="cp-mva">
+      <div class="grade-form">
+        {{ campo('q_desc', 'Descrição do item', largo=True) }}
+        {{ campo('q_mva', 'IVA (MVA) ST', 'pct') }}
+        {{ campo('q_inter', 'Alíquota interestadual', 'pct') }}
+        {{ campo('q_interna', 'Alíquota interna', 'pct') }}
+      </div>
+      <div class="cp-mva-resultado" data-saida="q_resultado"><small>MVA ajustado</small><strong>–</strong><span class="dica"></span></div>
+    </div>
+    <div class="acoes nao-imprimir">
+      <button type="button" class="botao secundario" data-acao="mva-salvar">Salvar no histórico</button>
+      <label class="cp-inline">Aplicar ao item <select data-saida="q_item"></select></label>
+      <button type="button" class="botao secundario" data-acao="mva-aplicar">Aplicar</button>
+    </div>
+    <h3 class="cp-sub">Histórico de MVA (equipe do Fiscal)</h3>
+    <input type="search" class="cp-busca nao-imprimir" data-busca-historico placeholder="Buscar por descrição ou item" aria-label="Buscar no histórico de MVA">
+    <div class="tabela-rolagem"><table class="cp-tabela" data-saida="historico">
+      <thead><tr><th>Data</th><th>Descrição</th><th class="num">MVA ST</th><th class="num">Interestadual</th><th class="num">Interna</th><th class="num">MVA ajustado</th><th>Por</th><th class="nao-imprimir"></th></tr></thead>
+      <tbody></tbody></table></div>
+  {% endcall %}
+
+  {% call etapa(3, 'Conferência por NF', 'Totais de cada nota e situação da conferência dos itens.', 'stnf-etapa-nf') %}
+    <div class="cp-nf" data-saida="conferencia"></div>
+  {% endcall %}
+
+  <template id="cp-modelo-itens">
+    <tr><td class="num" data-c="n"></td><td data-c="nf"></td><td data-c="desc"></td><td data-c="ncm"></td><td data-c="cst"></td>
+      <td class="num" data-c="valor"></td><td class="num" data-c="mva"></td><td class="num" data-c="base"></td><td class="num" data-c="st"></td>
+      <td data-c="sit"></td>
+      <td class="cp-acoes-linha nao-imprimir"><button type="button" class="botao secundario botao-pequeno" data-acao="detalhes">Detalhes</button>
+        <button type="button" class="botao-icone-linha" data-acao="remover-item" title="Remover item" aria-label="Remover item">×</button></td></tr>
+  </template>
+
+  <dialog class="cp-dialogo" data-dialogo aria-label="Detalhes do item">
+    <header class="cp-dialogo-cab"><h3 data-saida="d_titulo">Item</h3>
+      <button type="button" class="botao-icone-linha" data-acao="fechar" title="Fechar" aria-label="Fechar">×</button></header>
+    <div class="cp-dialogo-corpo">
+      <fieldset><legend>Identificação</legend><div class="grade-form">
+        {{ campo('data', 'Data de entrada', 'data') }}{{ campo('nf', 'Número da NF') }}{{ campo('desc', 'Descrição do item', largo=True) }}
+        {{ campo('ncm', 'NCM') }}{{ campo('cest', 'CEST') }}{{ campo('cfop', 'CFOP') }}{{ campo('cst', 'CST/CSOSN') }}
+        {{ campo('uf', 'UF de destino') }}{{ campo('qtd', 'Quantidade') }}</div></fieldset>
+      <fieldset><legend>Valores da operação</legend><div class="grade-form">
+        {{ campo('valor', 'Valor dos produtos', 'moeda') }}{{ campo('frete', 'Frete', 'moeda') }}{{ campo('seguro', 'Seguro', 'moeda') }}
+        {{ campo('despesas', 'Despesas', 'moeda') }}{{ campo('desconto', 'Desconto', 'moeda') }}</div></fieldset>
+      <fieldset><legend>ICMS próprio e IPI</legend><div class="grade-form">
+        {{ campo('aliqProp', 'Alíquota ICMS próprio', 'pct', '0 se não houver.') }}{{ campo('redProp', 'Redução BC próprio', 'pct') }}
+        {{ campo('baseIpi', 'Base IPI', 'moeda') }}{{ campo('aliqIpi', 'Alíquota IPI', 'pct') }}</div></fieldset>
+      <fieldset><legend>Substituição tributária</legend><div class="grade-form">
+        {{ campo('mvaSt', 'IVA (MVA) ST original', 'pct') }}{{ campo('aliqInter', 'Alíquota interestadual', 'pct') }}{{ campo('aliqInterna', 'Alíquota interna', 'pct') }}
+        <div><label>MVA ajustado</label><output class="cp-saida" data-saida="d_mva">–</output><p class="dica sem-margem" data-saida="d_mva_dica"></p></div>
+        {{ campo('mvaAj', 'MVA ajustado informado', 'pct', 'Só é usado quando os três campos ao lado estão vazios.') }}
+        {{ campo('redSt', 'Redução BC ST', 'pct') }}{{ campo('aliqSt', 'Alíquota ICMS-ST', 'pct') }}
+        {{ campo('recolher', 'ST a recolher', 'moeda', 'Informado pelo Fiscal (como na planilha).') }}</div>
+        <p class="nao-imprimir"><button type="button" class="botao secundario botao-pequeno" data-acao="sugerir-recolher">Usar a diferença calculado − XML</button>
+          <span class="dica" data-saida="d_sugestao"></span></p></fieldset>
+      <fieldset><legend>Rastreabilidade</legend><div class="grade-form">
+        {{ escolha('conferencia', 'Conferência fiscal', ['PENDENTE', 'CONFERIDO', 'REVISAR']) }}
+        {{ escolha('metodo', 'Método de cálculo', ['ICMS-ST', 'DIFAL', 'EXCEÇÃO']) }}
+        {{ campo('fem', 'FEM (informativo)', 'pct') }}{{ escolha('inclusao', 'Inclusão do ICMS na base? (informativo)', ['Não', 'Sim']) }}
+        {{ campo('fundamento', 'Fundamento legal', largo=True) }}{{ campo('justificativa', 'Justificativa / exceção', largo=True) }}
+        {{ campo('fonte', 'Fonte legal / conferência', largo=True) }}</div></fieldset>
+      <fieldset data-saida="d_xml_box"><legend>Comparativo com o XML</legend>
+        <div class="tabela-rolagem"><table class="cp-tabela" data-saida="d_xml"><thead><tr><th>Campo</th><th class="num">Calculado</th><th class="num">No XML</th><th class="num">Diferença</th></tr></thead><tbody></tbody></table></div></fieldset>
+      <fieldset><legend>Memória de cálculo</legend><pre class="calc-memoria" data-saida="d_memoria"></pre></fieldset>
+    </div>
+  </dialog>
+</section>
+{% if 'antec' in abas_visiveis %}{# 03/12/2026: Calculadora_Antecipacao_500_itens.xlsm no padrão "de planilha" (mesmo fluxo da ICMS-ST por NF) #}
+<section class="bloco calc calc-planilha" id="calc-antec" data-calc="antec" {{ 'hidden' if aba != 'antec' }}
+         data-url-excel="{{ url_for('calculos_excel', setor='fiscal') }}" data-csrf="{{ csrf_token() }}">
+  {% call cabecalho('Antecipação – memória de cálculo e conferência', 'Simulação livre: itens e notas ficam só neste navegador. Confira o valor da mercadoria, a alíquota interestadual e a interna; FEM e inclusão do ICMS são informativos. Calcule somente operações juridicamente enquadradas.', [('importar', 'Importar XML')]) %}
+    <input type="file" accept=".xml,text/xml,application/xml" multiple hidden data-xml>
+    <p class="dica sem-margem">Importar XML aceita NF-e autorizada (nfeProc, modelo 55), uma ou várias de uma vez. Itens já importados (mesma chave e item) não entram de novo. A alíquota interna não vem do XML: digite-a em cada item. Também é possível lançar itens à mão na etapa 1.</p>
+  {% endcall %}
+
+  {{ indicadores([("produtos", "Total produtos", ""), ("base", "Base recomposta", ""), ("diferencial", "Total diferencial", ""), ("total", "Total final NF", "")]) }}
+
+  {% call etapa(1, 'Notas e itens', 'Base recomposta = (valor − valor × interestadual) ÷ (1 − interna); diferencial = base × interna − valor × interestadual. Digite a alíquota interna na linha ou em Detalhes, que traz todos os campos, a memória de cálculo e o comparativo com o XML.', 'antec-etapa-itens') %}
+    <div class="cp-notas" data-saida="notas"></div>
+    {{ lista('aitens', [('Nº', 'cp-col-num'), ('NF', ''), ('Descrição', 'cp-col-nome'), ('CST/CSOSN', ''), ('Valor (R$)', 'num'), ('Alíq. inter.', 'num'), ('Alíq. interna', ''), ('Base recomp. (R$)', 'num'), ('Diferencial (R$)', 'num'), ('Situação', 'cp-col-st'), ('', '')], 'Adicionar item') }}
+  {% endcall %}
+
+  {% call etapa(2, 'Conferência por NF', 'Totais de cada nota e situação da conferência dos itens.', 'antec-etapa-nf') %}
+    <div class="cp-nf" data-saida="conferencia"></div>
+  {% endcall %}
+
+  <template id="cp-modelo-aitens">
+    <tr><td class="num" data-c="n"></td><td data-c="nf"></td><td data-c="desc"></td><td data-c="cst"></td>
+      <td class="num" data-c="valor"></td><td class="num" data-c="inter"></td>
+      <td><span class="campo-unidade unidade-fim"><input type="text" data-interna inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="unidade">%</span></span></td>
+      <td class="num" data-c="base"></td><td class="num" data-c="dif"></td>
+      <td data-c="sit"></td>
+      <td class="cp-acoes-linha nao-imprimir"><button type="button" class="botao secundario botao-pequeno" data-acao="detalhes">Detalhes</button>
+        <button type="button" class="botao-icone-linha" data-acao="remover-item" title="Remover item" aria-label="Remover item">×</button></td></tr>
+  </template>
+
+  <dialog class="cp-dialogo" data-dialogo aria-label="Detalhes do item">
+    <header class="cp-dialogo-cab"><h3 data-saida="d_titulo">Item</h3>
+      <button type="button" class="botao-icone-linha" data-acao="fechar" title="Fechar" aria-label="Fechar">×</button></header>
+    <div class="cp-dialogo-corpo">
+      <fieldset><legend>Identificação</legend><div class="grade-form">
+        {{ campo('data', 'Data de entrada', 'data') }}{{ campo('nf', 'Número da NF') }}{{ campo('desc', 'Descrição do item', largo=True) }}
+        {{ campo('ncm', 'NCM') }}{{ campo('cest', 'CEST') }}{{ campo('cfop', 'CFOP') }}{{ campo('cst', 'CST/CSOSN') }}
+        {{ campo('uf', 'UF de destino') }}{{ campo('qtd', 'Quantidade') }}</div></fieldset>
+      <fieldset><legend>Valores da operação</legend><div class="grade-form">
+        {{ campo('valor', 'Valor dos produtos', 'moeda', 'Única base da antecipação, como na planilha.') }}{{ campo('frete', 'Frete', 'moeda') }}{{ campo('seguro', 'Seguro', 'moeda') }}
+        {{ campo('despesas', 'Despesas', 'moeda') }}{{ campo('desconto', 'Desconto', 'moeda') }}
+        {{ campo('baseIpi', 'Base IPI', 'moeda') }}{{ campo('aliqIpi', 'Alíquota IPI', 'pct') }}</div>
+        <p class="dica sem-margem">Frete, seguro, despesas, desconto e IPI entram só na operação pré-ST e no total final.</p></fieldset>
+      <fieldset><legend>Alíquotas</legend><div class="grade-form">
+        {{ campo('aliqInter', 'Alíquota ICMS interestadual', 'pct') }}{{ campo('aliqInterna', 'Alíquota interna', 'pct', 'Digitada item a item (não vem do XML).') }}
+        {{ campo('redProp', 'Redução BC próprio', 'pct', 'Registro do XML; não entra no cálculo (como na planilha).') }}</div></fieldset>
+      <fieldset><legend>Rastreabilidade</legend><div class="grade-form">
+        {{ escolha('conferencia', 'Conferência fiscal', ['PENDENTE', 'CONFERIDO', 'REVISAR']) }}
+        {{ campo('fem', 'FEM (informativo)', 'pct') }}{{ escolha('inclusao', 'Inclusão do ICMS na base? (informativo)', ['Não', 'Sim']) }}
+        {{ campo('justificativa', 'Justificativa / exceção', largo=True) }}{{ campo('fonte', 'Fonte legal / conferência', largo=True) }}</div></fieldset>
+      <fieldset data-saida="d_xml_box"><legend>Comparativo com o XML</legend>
+        <div class="tabela-rolagem"><table class="cp-tabela" data-saida="d_xml"><thead><tr><th>Campo</th><th class="num">Calculado</th><th class="num">No XML</th><th class="num">Diferença</th></tr></thead><tbody></tbody></table></div></fieldset>
+      <fieldset><legend>Memória de cálculo</legend><pre class="calc-memoria" data-saida="d_memoria"></pre></fieldset>
+    </div>
+  </dialog>
+</section>
+{% endif %}
+{% include 'confronto_nfe.html' %}
+{% if 'danfe' in abas_visiveis %}{% include 'danfe_lote.html' %}{% endif %}

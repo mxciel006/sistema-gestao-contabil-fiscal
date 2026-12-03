@@ -1,0 +1,54 @@
+{% macro status_tarefa(t) -%}
+{% if t.nao_se_aplica %}<span class="etq st-t-NSA" title="Não se aplica nesta competência">Não se aplica</span>{% else %}<span class="etq st-t-{{ t.status }}">{{ status_t[t.status] }}</span>{% endif %}
+{%- if t.a_confirmar %} <span class="etq st-t-CONFIRMAR" title="Prazo a confirmar pelo coordenador (⚠ da planilha)">⚠ prazo a confirmar</span>{% endif -%}
+{%- if t.atrasada %} <span class="etq st-t-ATRASADA">atrasada</span>{% endif -%}
+{%- if t.aguardando_fiscal %} <span class="etq st-t-FISCAL">aguardando Fiscal</span>{% endif -%}
+{%- endmacro %}
+
+{% macro prazo_tarefa(t, mostrar_legal=True) -%}
+{%- if t.prazo -%}
+<span class="{{ 'texto-erro' if t.atrasada else ('prazo-perto' if t.dias is not none and t.dias <= 3 and t.status != 'CONCLUIDA' else '') }}">{{ t.prazo[8:10] }}/{{ t.prazo[5:7] }}</span>
+{%- if t.vencimento and mostrar_legal %}<small class="dica" title="Vencimento legal"> · venc. {{ t.vencimento[8:10] }}/{{ t.vencimento[5:7] }}</small>{% endif -%}
+{%- if t.status != 'CONCLUIDA' and t.dias is not none %}<small class="dica"> {{ 'há ' ~ (-t.dias) ~ 'd' if t.dias < 0 else ('hoje' if t.dias == 0 else 'em ' ~ t.dias ~ 'd') }}</small>{% endif -%}
+{%- else -%}<span class="dica">sem prazo</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro tabela_tarefas(lista, mostrar_setor=False, mostrar_resp=True, vazio='Nenhuma tarefa.', fila=None) -%}
+<div class="tabela-rolagem"{% if fila %} tabindex="0" role="region" aria-labelledby="fila-{{ fila }}"{% endif %}>
+<table class="tabela-limpa tabela-tarefas{{ ' tabela-minhas-tarefas' if fila }}">
+  <thead><tr>{% if not fila %}<th>Prazo</th>{% endif %}<th>Empresa</th><th>Obrigação</th>{% if mostrar_setor %}<th>Setor</th>{% endif %}<th>Comp.</th>
+    {% if fila %}<th>Prazo interno</th>{% endif %}<th>Situação</th>{% if mostrar_resp %}<th>Com quem está</th>{% endif %}{% if fila %}<th>Próxima ação</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for t in lista %}
+    <tr class="{{ 'linha-atrasada' if t.atrasada }}">
+      {% set detalhe = url_for('tarefa_ver', tid=t.id, de=link_de()) %}
+      {% if not fila %}<td class="sem-quebra">{{ prazo_tarefa(t) }}</td>{% endif %}
+      <td><a href="{{ url_for('tarefa_ver', tid=t.id, de=link_de()) }}"><strong>{{ t.apelido or t.empresa_nome }}</strong></a>{% if t.codigo %} <span class="dica">cód. {{ t.codigo }}</span>{% endif %}</td>
+      <td><a href="{{ url_for('tarefa_ver', tid=t.id, de=link_de()) }}">{{ t.obrigacao }}</a>{% if t.devolucoes %} <span class="etq st-t-DEVOLVIDA" title="vezes que foi devolvida">↺ {{ t.devolucoes }}</span>{% endif %}
+        {% if t.etapas_total %}<div class="progresso-mini">{{ t.etapas_feitas }}/{{ t.etapas_total }} etapas{% if not fila and t.proxima_etapa and t.status != 'CONCLUIDA' %} · próxima: {{ t.proxima_etapa }}{% endif %}</div>{% endif %}</td>
+      {% if mostrar_setor %}<td>{{ t.departamento }}</td>{% endif %}
+      <td class="sem-quebra">{{ comp_br(t.competencia) }}</td>
+      {% if fila %}<td class="prazo-fila"><strong>{{ prazo_tarefa(t, mostrar_legal=False) }}</strong>
+        {% if t.vencimento %}<small class="dica vencimento-fila">Vencimento legal <time datetime="{{ t.vencimento }}">{{ t.vencimento[8:10] }}/{{ t.vencimento[5:7] }}</time></small>{% endif %}
+      </td>{% endif %}
+      <td>{{ status_tarefa(t) }}
+        {% if fila and t.exibir_dependencia_fiscal %}
+          {% if not t.aguardando_fiscal %}<span class="etq st-t-FISCAL">aguardando Fiscal</span>{% endif %}
+          <a class="liberacao-fila" href="{{ detalhe }}#liberacao-fiscal">Ver o que falta liberar</a>
+        {% endif %}</td>
+      {% if mostrar_resp %}<td>{{ t.com_quem }}</td>{% endif %}
+      {% if fila %}<td class="acao-fila">
+        {% if t.proxima_etapa and pode_etapas(t, usuario) %}
+        <a class="botao pequeno" href="{{ detalhe }}#proxima-etapa" aria-describedby="proxima-tarefa-{{ t.id }}">Continuar próxima etapa</a>
+        <small class="dica" id="proxima-tarefa-{{ t.id }}">{{ t.proxima_etapa }}</small>
+        {% elif fila == 'revisar' %}<a href="{{ detalhe }}#acoes-tarefa">Revisar tarefa</a>
+        {% elif fila == 'em_revisao' %}<a href="{{ detalhe }}#acoes-tarefa">Acompanhar revisão</a>
+        {% else %}<a href="{{ detalhe }}#acoes-tarefa">{{ 'Ver devolução e ações' if fila == 'devolvidas' else 'Ver ações da tarefa' }}</a>{% endif %}
+      </td>{% endif %}
+    </tr>
+  {% else %}
+    <tr><td colspan="{{ 5 + mostrar_setor|int + mostrar_resp|int + (1 if fila else 0) }}" class="vazio">{{ vazio }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{%- endmacro %}

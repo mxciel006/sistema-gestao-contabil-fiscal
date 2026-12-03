@@ -1,0 +1,55 @@
+# ---- dados locais (NUNCA versionar) -------------------------------------------------------------------------
+# banco SQLite, chave do cofre de senhas, anexos, logs, backups
+dados_sistema/
+# base de conhecimento gerada em uso (a de demonstração fica em exemplos/base_demo)
+base/
+execucoes/
+Saida_Automacao/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.key
+*.pem
+.env
+.env.*
+
+# ---- arquivos de clientes / relatórios ------------------------------------------------------------------------
+*.xls
+*.xlsm
+*.xlsb
+*.ods
+*.csv
+*.xlsx
+*.pdf
+*.docx
+*.xml
+*.zip
+*.ofx
+*.txt
+
+# ---- OCR (baixado por Instalar_OCR.bat) ----------------------------------------------------------------------
+ocr/
+
+# ---- Python / ferramentas ------------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+*.spec
+.coverage
+htmlcov/
+.claude/
+.vscode/
+.idea/
+
+# ---- exceções (versionados de propósito: exemplos fictícios, modelo e dependências) ----
+!.env.example
+!exemplos/**
+!modelo/*.xlsx
+!requirements*.txt

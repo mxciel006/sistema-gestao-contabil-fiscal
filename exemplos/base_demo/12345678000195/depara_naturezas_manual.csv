@@ -1,0 +1,6 @@
+﻿NATUREZA (ex.: 04.05.06 - Água e Esgoto);CNPJ_FORNECEDOR (vazio = qualquer);CONTA_DEBITO;OBSERVACAO
+# exemplo: 04.02.04 - Veículos, Seguros, manutenção, encargos e demais;11222333000181;1125;CNPJ vazio = vale para qualquer fornecedor desta natureza
+03.05.06 - Serviço Auxiliar;;1060;usar a conta de menor número (exemplo)
+04.03.03 - Energia Elétrica;;1080;exemplo fictício
+04.06.01 - Material de Escritório;;513;exemplo fictício
+04.05.03 - Aluguel;;320;exemplo fictício

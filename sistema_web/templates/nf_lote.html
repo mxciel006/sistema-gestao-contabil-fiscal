@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block titulo %}NF de Serviços · {{ lt.empresa_nome }}{% endblock %}
+{% block cabeca %}<script src="{{ estatico('nf.js') }}" defer></script>{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>{{ lt.empresa_nome }} <small>NF de Serviços · competência {{ comp_br(lt.competencia) }} · lote nº {{ lt.id }}</small></h1>
+  <a class="botao secundario pequeno" href="{{ url_for('nf_lotes') }}">Lotes</a>
+</div>
+
+{% set ativos = linhas | length %}
+{% set n_ok = sts.values() | selectattr('tipo', 'in', ['ok', 'aviso']) | list | length %}
+<div class="kpis">
+  <div class="kpi"><small>Documentos</small><strong>{{ ativos }}</strong></div>
+  <div class="kpi"><small>Prontos</small><strong>{{ n_ok }}</strong></div>
+  <div class="kpi"><small>Total bruto</small><strong>{{ reais(linhas | sum(attribute='bruto')) }}</strong></div>
+  <div class="kpi"><small>Situação</small><strong>{{ 'Exportado' if lt.situacao == 'EXPORTADO' else 'Rascunho' }}</strong>
+    {% if lt.lanctos %}<span class="dica"><a href="{{ url_for('nf_lanctos', lid=lt.id) }}">baixar lanctos.txt</a> · {{ lt.exportado_em | data_br }}</span>{% endif %}</div>
+</div>
+
+<div class="grade-2">
+  <section class="bloco">
+    <h2>Enviar documentos</h2>
+    <form method="post" action="{{ url_for('nf_enviar', lid=lt.id) }}" enctype="multipart/form-data" class="acoes">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input class="campo-arquivo" type="file" name="arquivos" accept=".pdf,.xml" multiple required>
+      <button class="botao" type="submit">Enviar e ler</button>
+    </form>
+    <p class="dica">PDF de NFS-e e faturas (inclusive escaneados{{ '' if ocr_ok else ' — OCR NÃO instalado neste servidor' }}) e XML da NFS-e. Com o XML e o PDF da mesma nota, fica o XML. Escaneados levam alguns segundos por página.</p>
+    <h3 class="espaco-acima">Razão do ERP <small>para sugerir a conta de despesa</small></h3>
+    <form method="post" action="{{ url_for('nf_razao', lid=lt.id) }}" enctype="multipart/form-data" class="acoes">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="file" name="razao" accept=".xls,.xlsx" required aria-label="Arquivo do Razão">
+      <button class="botao secundario pequeno" type="submit">Importar Razão</button>
+    </form>
+    <p class="dica">{% if razao %}Razão carregado: {{ '{:,}'.format(razao.n).replace(',', '.') }} lançamentos de {{ razao.ini[8:10] }}/{{ razao.ini[5:7] }}/{{ razao.ini[:4] }} a {{ razao.fim[8:10] }}/{{ razao.fim[5:7] }}/{{ razao.fim[:4] }}.
+      {% else %}<span class="texto-erro">Nenhum Razão carregado para esta empresa</span> — sem ele a conta de despesa só vem de exportações anteriores.{% endif %}
+      A conta de despesa sugerida é a mais usada no Razão, nos últimos 12 meses, contra a conta do fornecedor (ou, sem ela, nos lançamentos com o nome do prestador no histórico). Reenviar o mesmo Razão não duplica.</p>
+  </section>
+  <section class="bloco">
+    <details class="detalhes-contas" {{ 'open' if not contas.historico and not contas.conta_iss }}>
+      <summary><h2 class="inline">Contas de retenção e histórico <small>padrão da empresa</small></h2></summary>
+      <form method="post" action="{{ url_for('nf_contas', lid=lt.id) }}" class="grade-form" autocomplete="off">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="versao_contas" value="{{ versao_contas }}">
+        {% for k, rot in rotulos.items() %}
+        <div><label for="c_{{ k }}">{{ rot }}</label><input type="text" id="c_{{ k }}" name="{{ k }}" list="contas-plano" inputmode="numeric" maxlength="10" value="{{ contas[k] }}"></div>
+        {% endfor %}
+        <div class="largo acoes"><button class="botao secundario pequeno" type="submit">Salvar contas</button></div>
+      </form>
+    </details>
+    <p class="dica sem-margem">Plano de contas: {% if plano_info %}{{ plano_info.contas }} contas ({{ plano_info.arquivo }}){% else %}<span class="texto-erro">não carregado</span> — carregue o balancete na ficha da empresa (Empresas e Carteira) para buscar e validar as contas{% endif %}.</p>
+    <p class="dica">Conta crédito (fornecedor): importe o Balancete do ERP na ficha desta empresa, em Empresas e Carteira.
+      A sugestão busca uma conta analítica no grupo Fornecedores do Passivo pelo nome do prestador.
+      Também usa CNPJ/CPF na descrição da conta ou um crédito único do Razão com o documento/nome completo no histórico,
+      validado nesse plano. Vínculos já confirmados em exportações anteriores têm prioridade.
+      Depois de importar, salve as alterações da grade e clique em <strong>Completar campos vazios</strong>.
+      Se não houver correspondência única, selecione a conta manualmente; o sistema aprende o vínculo ao exportar.</p>
+  </section>
+</div>
+
+<datalist id="contas-plano">{% for c in plano.values() %}<option value="{{ c.codigo }}" label="{{ c.classificacao }} {{ c.descricao }}">{% endfor %}</datalist>
+
+<section class="bloco" id="grade" {{ 'data-processando' if processando }}>
+  <div class="titulo-linha"><h2>Planilha integrada <small>revise, ajuste as contas e exporte</small></h2>
+    <div class="acoes-linha">
+      <form method="post" action="{{ url_for('nf_completar', lid=lt.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="botao secundario pequeno" type="submit" title="Preenche só o que está vazio: valor bruto e contas sugeridas. Não altera o que já foi digitado.">Completar campos vazios</button></form>
+      <form method="post" action="{{ url_for('nf_linha_nova', lid=lt.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="botao secundario pequeno" type="submit">+ Linha manual</button></form></div></div>
+  {% if processando %}{% set total_docs = linhas | length %}
+  <div class="msg msg-aviso nf-progresso" role="status"><span class="carregando" aria-hidden="true"></span>
+    <div><strong>Lendo documentos: {{ total_docs - processando }} de {{ total_docs }} prontos.</strong>
+      PDF escaneado leva alguns segundos por página; a página atualiza sozinha.
+      <progress max="{{ total_docs }}" value="{{ total_docs - processando }}">{{ total_docs - processando }} de {{ total_docs }}</progress></div></div>{% endif %}
+  <form method="post" action="{{ url_for('nf_salvar', lid=lt.id) }}" id="form-grade" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="tabela-rolagem quadro-grade"><table class="tabela-limpa grade-nf">
+      <thead><tr><th>Documento</th><th>Data</th><th>Fornecedor / CNPJ</th><th>Valor bruto</th><th>Retenções</th>
+        <th>Conta débito (despesa)</th><th>Conta crédito (fornecedor)</th><th>Histórico (complemento)</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for r in linhas %}{% set st = sts[r.id] %}
+        <tr class="nf-{{ st.tipo }}">
+        {% if st.tipo == 'processando' %}
+          <td colspan="8"><strong>{{ r.arquivo_nome }}</strong> <span class="dica">na fila de leitura…</span></td><td><span class="etq st-aberto">lendo</span></td><td></td>
+        {% else %}
+          <td><input type="hidden" name="versao_{{ r.id }}" value="{{ r.versao }}"><input type="hidden" name="assin_{{ r.id }}" value="{{ assin[r.id] }}">
+            <input type="text" name="numero_{{ r.id }}" value="{{ r.numero or '' }}" class="nf-num" aria-label="Número" placeholder="nº">
+            {% if r.arquivo_nome %}<br><a class="dica" href="{{ url_for('nf_arquivo', lid=lt.id, linha_id=r.id) }}" target="_blank" rel="noopener" title="{{ r.arquivo_nome }}">{{ r.origem }} ↗</a>{% else %}<br><span class="dica">manual</span>{% endif %}</td>
+          <td><input type="date" name="emissao_{{ r.id }}" value="{{ r.emissao or '' }}" aria-label="Data de emissão"></td>
+          <td><input type="text" name="fornecedor_{{ r.id }}" value="{{ r.fornecedor or '' }}" maxlength="120" aria-label="Fornecedor" class="nf-forn">
+            <input type="text" name="documento_{{ r.id }}" value="{{ r.documento or '' }}" maxlength="18" aria-label="CNPJ/CPF" placeholder="CNPJ/CPF" class="nf-doc"></td>
+          <td><input type="text" name="bruto_{{ r.id }}" value="{{ fmt(r.bruto) }}" inputmode="decimal" aria-label="Valor bruto" class="nf-valor">
+            {% if r.bruto_liquido %}<span class="dica nf-desc nf-alerta-valor">Valor líquido utilizado (bruto não informado)</span>{% endif %}</td>
+          <td>{% set tot_ret = r.iss + r.irrf + r.inss + r.pis + r.cofins + r.csll %}
+            <details class="popover nf-ret"><summary class="{{ 'texto-erro' if tot_ret > r.bruto }}">{{ reais(tot_ret) if tot_ret else 'nenhuma' }}</summary>
+              <div class="caixa-suspensa nf-caixa-ret">{% for k in ret %}<label>{{ rot_ret[k] }} <input type="text" name="{{ k }}_{{ r.id }}" value="{{ fmt(r[k]) }}" inputmode="decimal"></label>{% endfor %}
+                <span class="dica">Líquido = bruto − retenções{% if r.liquido_doc %}; no documento: {{ reais(r.liquido_doc) }}{% endif %}</span></div></details></td>
+          <td><input type="text" name="conta_debito_{{ r.id }}" value="{{ r.conta_debito or '' }}" list="contas-plano" class="nf-conta" aria-label="Conta débito">
+            <span class="dica nf-desc" title="{{ r.sugestao_debito or '' }}">{{ plano[r.conta_debito].descricao if r.conta_debito in plano else '' }}{% if r.sugestao_debito %} · sugerida{% endif %}</span></td>
+          <td><input type="text" name="conta_credito_{{ r.id }}" value="{{ r.conta_credito or '' }}" list="contas-plano" class="nf-conta" aria-label="Conta crédito">
+            <span class="dica nf-desc" title="{{ r.sugestao or '' }}">{{ plano[r.conta_credito].descricao if r.conta_credito in plano else '' }}{% if r.sugestao %} · sugerida{% endif %}</span></td>
+          <td><input type="text" name="complemento_{{ r.id }}" value="{{ r.complemento or '' }}" maxlength="200" aria-label="Histórico" class="nf-hist"></td>
+          <td><span class="etq nf-st-{{ st.tipo }}" title="{{ st.texto }}">{{ {'ok': 'OK', 'aviso': 'Aviso', 'conferir': 'Conferir', 'erro': 'Pendente'}[st.tipo] }}</span>
+            <span class="dica nf-st-txt">{{ st.texto if st.tipo != 'ok' }}</span></td>
+        {% endif %}
+          <td><details class="popover popover-inline"><summary class="botao-icone-linha" title="Excluir linha" aria-label="Excluir linha">×</summary>
+            <div class="caixa-suspensa"><p class="dica sem-margem">Excluir esta linha{{ ' (NF ' ~ r.numero ~ ')' if r.numero }}? Alterações não salvas da grade se perdem.</p>
+              <button class="botao botao-perigo pequeno espaco-acima" type="submit" formaction="{{ url_for('nf_linha_excluir', lid=lt.id, linha_id=r.id) }}" formnovalidate>Confirmar exclusão</button></div></details></td>
+        </tr>
+      {% else %}<tr><td colspan="10" class="vazio">Envie os PDFs/XMLs ou adicione uma linha manual.</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+    {% if linhas %}
+    <div class="acoes">
+      <button class="botao secundario" type="submit">Salvar</button>
+      <button class="botao" type="submit" name="exportar" value="1">Salvar e exportar para ERP</button>
+      <span class="dica sem-margem">Salvar marca as linhas como conferidas. A exportação só sai com todas as linhas sem pendência; gera o lanctos.txt (data = emissão; D despesa pelo bruto, C fornecedor pelo líquido e C retenções) e aprende as contas por CNPJ.</span>
+    </div>
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

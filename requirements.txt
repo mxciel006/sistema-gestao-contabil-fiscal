@@ -1,0 +1,24 @@
+# Python 3.9 ou superior (Windows 64 bits). Versões fixadas para instalações iguais em qualquer PC.
+python-calamine==0.9.1   # leitura rápida de .xls (ERP), .xlsx, .xlsb e .ods
+openpyxl==3.1.5          # gravação da Despesas9 preservando o layout do modelo
+# Sistema web (intranet)
+flask==3.1.2
+waitress==3.0.2          # servidor HTTP para Windows
+cryptography==50.0.2     # senha consultável pelo Admin (cifrada; chave em dados_sistema/chave_senhas.key)
+argon2-cffi==25.1.0      # hash da senha (Argon2id)
+reportlab==4.5.1         # conferência em PDF
+python-docx==1.2.0      # relatório de correção de NF-e em Word
+pypdf==5.4.0             # NF de Serviços: texto de PDF nativo
+pypdfium2==4.30.0        # NF de Serviços: página do PDF escaneado em imagem para o OCR (4.30.1 foi retirada)
+brazilfiscalreport==1.4.0  # DANFE em lote (Fiscal > Cálculos): XML de NF-e/NFC-e -> PDF; LGPL-3.0; exige Python 3.10+
+fpdf2==2.9.0               # usado pela brazilfiscalreport (exige Python 3.11+)
+pillow==13.0.0             # dependências da brazilfiscalreport/fpdf2, fixadas
+fonttools==4.69.1
+qrcode==8.2
+python-barcode==0.16.1
+phonenumbers==9.0.44
+# OCR: Tesseract (programa à parte) + ocr/tessdata/por.traineddata -> Instalar_OCR.bat
+# Testes
+pytest==9.2.0
+# Somente para gerar o executável (.exe):
+# pyinstaller>=6.0

@@ -1,0 +1,18 @@
+{% macro senha_olho(u, visivel=None) -%}
+{# Olho: 1º clique mostra a senha (consulta registrada no log), 2º clique oculta. Sem JavaScript, o formulário
+   abre a tela com a senha visível e o olho cortado volta para a tela mascarada. #}
+{%- set aberta = visivel and visivel.id == u.id -%}
+<span class="senha-toggle {{ 'aberta' if aberta }}">
+  <span class="senha-valor {{ 'senha-oculta' if not aberta else 'senha-visivel' }}">
+    {%- if aberta -%}{{ visivel.senha or 'indisponível (aparece após o próximo login)' }}{%- else -%}••••••••••{%- endif -%}</span>
+  {%- if aberta %}
+  <a class="botao-olho" href="{{ url_for('senhas') }}" title="Ocultar senha" aria-label="Ocultar senha de {{ u.nome }}">{{ icone('olho-fechado') }}</a>
+  {%- else %}
+  <form method="post" action="{{ url_for('senha_visualizar', uid=u.id) }}" class="form-olho">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="botao-olho" type="submit" title="Mostrar senha" aria-label="Mostrar senha de {{ u.nome }}" aria-pressed="false">
+      <span class="olho-abrir">{{ icone('olho') }}</span><span class="olho-fechar">{{ icone('olho-fechado') }}</span></button>
+  </form>
+  {%- endif %}
+</span>
+{%- endmacro %}

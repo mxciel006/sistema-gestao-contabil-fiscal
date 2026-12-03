@@ -1,0 +1,19 @@
+<div class="tabela-rolagem quadro-log" tabindex="0" aria-label="Registros do log (role dentro do quadro)">
+<table class="tabela-limpa tabela-log">
+  <colgroup><col class="c-data"><col class="c-evento"><col class="c-usuario"><col class="c-acao"><col class="c-origem"></colgroup>
+  <thead><tr><th>Data/hora</th><th>Evento</th><th>Usuário</th><th>Ação/Aba acessada</th><th>Origem</th></tr></thead>
+  <tbody>
+  {% for r in linhas %}
+    <tr>
+      <td class="sem-quebra" title="{{ r.data_hora | data_br }}">{{ (r.data_hora | data_br)[:16] }}</td>
+      <td><span class="etq etq-{{ r.evento }}">{{ r.evento | rotulo }}</span></td>
+      <td>{{ usuario_log(r) }}</td>
+      <td>{{ acao_log(r) }}</td>
+      <td class="origem">{{ r.maquina or '—' }}<small>{{ r.ip or '' }}</small></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="vazio">Nenhum registro.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

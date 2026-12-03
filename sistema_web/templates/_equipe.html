@@ -1,0 +1,22 @@
+{# Quadro "Equipe" com presença Online/Offline (painel do setor e Visão Geral). O status é atualizado a cada sinal
+   de vida pelo static/menu.js; "visto por último" só para o Admin. #}
+{% macro quadro_equipe(equipe, admin=False) %}
+{% set n_on = equipe | selectattr('online') | list | length %}
+<section class="bloco quadro-equipe">
+  <div class="titulo-linha"><h2>Equipe <small><span data-presenca-total>{{ n_on }}</span> de {{ equipe | length }} online</small></h2></div>
+  <div class="equipe-grupos">
+  {% for grupo, pessoas in equipe | groupby('grupo') %}
+    <div class="equipe-grupo">
+      <h3>{{ grupo }}</h3>
+      <ul class="equipe-lista">
+      {% for p in pessoas %}
+        <li><span class="pres {{ 'pres-on' if p.online else 'pres-off' }}" data-presenca="{{ p.id }}" title="{{ 'Online' if p.online else 'Offline' }}"></span>
+          <span class="equipe-nome">{{ p.nome }}</span>
+          {% if admin %}<small class="equipe-visto" data-visto="{{ p.id }}">{{ p.visto }}</small>{% endif %}</li>
+      {% endfor %}
+      </ul>
+    </div>
+  {% endfor %}
+  </div>
+</section>
+{% endmacro %}

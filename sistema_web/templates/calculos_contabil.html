@@ -1,0 +1,133 @@
+{% from "_calc_macros.html" import moeda, pct, numero, opcoes, data, rodape_calc, saida, modelo_linha %}
+{% if 'depreciacao' in abas_visiveis %}{# oculta desde 03/12/2026: volta se a aba voltar para app.ABAS_CALCULOS #}
+<section class="bloco calc" id="calc-depreciacao" data-calc="depreciacao" {{ 'hidden' if aba != 'depreciacao' }}>
+  <h2>Depreciação linear</h2>
+  <div class="grade-2">
+    <div>
+      <div class="grade-form">
+        {{ moeda('dep_valor', 'Valor do bem') }}
+        {{ moeda('dep_residual', 'Valor residual', 'Deixe em branco se não houver.') }}
+        {{ numero('dep_vida', 'Vida útil', placeholder='ex.: 5') }}
+        {{ opcoes('dep_unidade', 'Unidade', [('anos', 'Anos'), ('meses', 'Meses')]) }}
+      </div>
+      {{ rodape_calc() }}
+    </div>
+    {{ saida() }}
+  </div>
+  <p class="dica">Método linear: (valor do bem − valor residual) ÷ vida útil. A vida útil e a taxa são as que a equipe informar; o sistema não presume taxa fiscal.</p>
+</section>
+{% endif %}
+
+{% if 'juros' in abas_visiveis %}{# oculta desde 03/12/2026: volta se a aba voltar para app.ABAS_CALCULOS #}
+<section class="bloco calc" id="calc-juros" data-calc="juros" {{ 'hidden' if aba != 'juros' }}>
+  <h2>Juros e multa por atraso</h2>
+  <div class="grade-2">
+    <div>
+      <div class="grade-form">
+        {{ moeda('jm_principal', 'Valor principal') }}
+        {{ data('jm_venc', 'Vencimento') }}
+        {{ data('jm_pag', 'Data do pagamento') }}
+        {{ numero('jm_dias', 'Dias de atraso', 'Preenchido pelas datas; pode digitar direto.', placeholder='calculado pelas datas') }}
+        {{ pct('jm_multa', 'Multa') }}
+        {{ pct('jm_juros', 'Juros') }}
+        {{ opcoes('jm_periodo', 'Juros', [('mes', 'ao mês (pró-rata por dia, mês de 30 dias)'), ('dia', 'ao dia')]) }}
+      </div>
+      {{ rodape_calc() }}
+    </div>
+    {{ saida() }}
+  </div>
+  <p class="dica">Juros simples sobre o principal; a multa incide uma vez sobre o principal. Percentuais e forma de cálculo conforme o contrato ou a norma aplicável, informados por quem calcula.</p>
+</section>
+{% endif %}
+
+{% if 'rateio' in abas_visiveis %}{# oculta desde 03/12/2026: volta se a aba voltar para app.ABAS_CALCULOS #}
+<section class="bloco calc" id="calc-rateio" data-calc="rateio" {{ 'hidden' if aba != 'rateio' }}>
+  <h2>Rateio de despesas</h2>
+  <div class="grade-2">
+    <div>
+      <div class="grade-form">
+        {{ moeda('rt_total', 'Valor a ratear') }}
+        {{ opcoes('rt_criterio', 'Critério', [('pct', 'Percentual por centro de custo'), ('base', 'Proporcional a uma base (área, funcionários, horas…)')]) }}
+      </div>
+      <table class="tabela-limpa calc-linhas" data-linhas="rateio">
+        <thead><tr><th>Centro de custo</th><th class="col-base">Percentual</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button type="button" class="botao secundario pequeno" data-acao="adicionar">+ Adicionar centro de custo</button>
+      {{ rodape_calc() }}
+    </div>
+    {{ saida() }}
+  </div>
+  <p class="dica">Os centavos que sobram do arredondamento vão para a linha de maior participação, para o total bater com o valor rateado.</p>
+</section>
+{% endif %}
+
+<section class="bloco calc" id="calc-lucros" data-calc="lucros" {{ 'hidden' if aba != 'lucros' }}
+         data-url-dados="{{ url_for('lucros_dados') }}" data-url-exportar="{{ url_for('lucros_exportar') }}" data-csrf="{{ csrf_token() }}">
+  <h2>Distribuição de lucros entre sócios</h2>
+  <div class="grade-2">
+    <div>
+      <div class="grade-form">
+        <div class="largo"><label for="dl_empresa">Empresa</label>
+          <select id="dl_empresa" data-campo="dl_empresa">
+            <option value="">— Simulação livre (sem exportar) —</option>
+            {% for e in empresas_lucros %}<option value="{{ e.cnpj }}" {{ 'selected' if e.cnpj == empresa_lucros }}>{{ e.apelido or e.nome }}{% if e.codigo %} · cód. {{ e.codigo }}{% endif %}</option>{% endfor %}
+          </select>
+          <p class="dica sem-margem dl-empresa-info"></p></div>
+        {{ moeda('dl_lucro', 'Lucro a distribuir') }}
+        <div class="dl-exportacao"><label for="dl_comp">Competência</label><input type="month" id="dl_comp" data-campo="dl_comp">
+          <p class="dica sem-margem">Mês do lucro (provisão no último dia).</p></div>
+        <div class="dl-exportacao"><label for="dl_pag">Data do pagamento</label><input type="date" id="dl_pag" data-campo="dl_pag"></div>
+        <div class="dl-exportacao"><label for="dl_c_la">Débito: Lucros acumulados</label><input type="text" id="dl_c_la" data-campo="dl_c_la" inputmode="numeric" maxlength="10" placeholder="código"></div>
+        <div class="dl-exportacao"><label for="dl_c_irrf">Crédito: IRRF a recolher</label><input type="text" id="dl_c_irrf" data-campo="dl_c_irrf" inputmode="numeric" maxlength="10" placeholder="se houver"></div>
+        <div class="dl-exportacao"><label for="dl_hist">Histórico padrão (código)</label><input type="text" id="dl_hist" data-campo="dl_hist" inputmode="numeric" maxlength="10"></div>
+      </div>
+      <div class="tabela-rolagem"><table class="tabela-limpa calc-linhas" data-linhas="lucros">
+        <thead><tr><th>Sócio</th><th>Participação</th><th class="dl-exportacao">Valor (R$)</th><th class="dl-exportacao">IRRF (R$)</th>
+          <th class="dl-exportacao" title="Lucros a pagar: crédito na provisão, débito no pagamento">Débito</th><th class="dl-exportacao" title="Conta do pagamento (banco)">Crédito</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <button type="button" class="botao secundario pequeno dl-livre" data-acao="adicionar">+ Adicionar sócio</button>
+      <div class="acoes">
+        <button type="button" class="botao" data-acao="calcular">Calcular</button>
+        <button type="button" class="botao secundario" data-acao="limpar">Limpar</button>
+        <button type="button" class="botao secundario" data-acao="copiar">Copiar resultado</button>
+        <button type="button" class="botao dl-exportacao" data-acao="exportar">Exportar para ERP</button>
+        <span class="dica sem-margem calc-status" aria-live="polite"></span>
+      </div>
+    </div>
+    {{ saida() }}
+  </div>
+  <p class="dica">Com uma empresa escolhida, os sócios vêm do cadastro (Empresas e Carteira) e o valor de cada um é calculado pela participação, podendo ser ajustado. A exportação gera o lanctos.txt (provisão + pagamento) e o CSV de rendimentos isentos da Reinf. IRRF é digitado à mão; o sistema não calcula retenção.</p>
+</section>
+
+{% if 'liquidez' in abas_visiveis %}{# oculta desde 03/12/2026: volta se a aba voltar para app.ABAS_CALCULOS #}
+<section class="bloco calc" id="calc-liquidez" data-calc="liquidez" {{ 'hidden' if aba != 'liquidez' }}>
+  <h2>Indicadores de liquidez</h2>
+  <div class="grade-2">
+    <div>
+      <div class="grade-form">
+        {{ moeda('lq_ac', 'Ativo Circulante') }}
+        {{ moeda('lq_estoques', 'Estoques') }}
+        {{ moeda('lq_disp', 'Disponível', 'Caixa, bancos e aplicações de liquidez imediata.') }}
+        {{ moeda('lq_pc', 'Passivo Circulante') }}
+      </div>
+      {{ rodape_calc() }}
+    </div>
+    {{ saida() }}
+  </div>
+  <p class="dica">Corrente = AC ÷ PC · Seca = (AC − Estoques) ÷ PC · Imediata = Disponível ÷ PC. Acima de 1,00 o ativo considerado cobre o Passivo Circulante.</p>
+</section>
+{% endif %}
+
+{% if 'rateio' in abas_visiveis %}{{ modelo_linha('rateio', 'Centro de custo', 'ex.: Administrativo', 'Percentual ou base') }}{% endif %}
+{{ modelo_linha('lucros', 'Sócio', 'Nome do sócio', 'Participação') }}
+<template id="modelo-linha-lucros-cad">
+  <tr><td><strong data-col="nome-txt"></strong><input type="hidden" data-col="nome"><input type="hidden" data-col="id"><br><span class="dica" data-col="doc"></span></td>
+    <td><span class="campo-unidade unidade-fim"><input type="text" data-col="valor" data-tipo="pct" inputmode="decimal" autocomplete="off" aria-label="Participação"><span class="unidade">%</span></span></td>
+    <td><input type="text" data-col="reais" data-tipo="moeda" inputmode="decimal" autocomplete="off" aria-label="Valor do sócio" class="dl-num"></td>
+    <td><input type="text" data-col="irrf" data-tipo="moeda" inputmode="decimal" autocomplete="off" aria-label="IRRF" placeholder="0,00" class="dl-num"></td>
+    <td><input type="text" data-col="deb" inputmode="numeric" maxlength="10" aria-label="Conta débito (Lucros a pagar)" class="dl-conta"></td>
+    <td><input type="text" data-col="cred" inputmode="numeric" maxlength="10" aria-label="Conta crédito (pagamento)" class="dl-conta"></td>
+    <td></td></tr>
+</template>

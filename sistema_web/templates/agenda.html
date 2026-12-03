@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titulo %}Agenda de vencimentos{% endblock %}
+{% block cabeca %}<script src="{{ estatico('agenda.js') }}" defer></script>{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Agenda de vencimentos <small>Dep. {{ deps[dep].nome }} · {{ periodos[periodo] | lower }}</small></h1>
+</div>
+
+<form method="get" class="filtros-agenda acoes">
+  {% if deps_ok | length > 1 %}<label class="sr" for="ag-setor">Setor</label>
+  <select id="ag-setor" name="setor">{% for d in deps_ok %}<option value="{{ d }}" {{ 'selected' if d == dep }}>Dep. {{ deps[d].nome }}</option>{% endfor %}</select>{% else %}<input type="hidden" name="setor" value="{{ dep }}">{% endif %}
+  {% if todas %}<label class="sr" for="ag-quem">De quem</label>
+  <select id="ag-quem" name="quem"><option value="todas" {{ 'selected' if quem == 'todas' }}>Setor inteiro</option><option value="minhas" {{ 'selected' if quem == 'minhas' }}>Só as minhas</option></select>{% endif %}
+  <label class="sr" for="ag-periodo">Período</label>
+  <select id="ag-periodo" name="periodo">{% for k, v in periodos.items() %}<option value="{{ k }}" {{ 'selected' if k == periodo }}>{{ v }}</option>{% endfor %}</select>
+  <button class="botao secundario pequeno" type="submit">Mostrar</button>
+</form>
+
+<div class="cartoes cartoes-agenda">
+  <div class="cartao {{ 'cartao-zero' if not resumo.atrasadas }}"><div class="rotulo">Atrasadas</div><div class="numero {{ 'texto-erro' if resumo.atrasadas }}">{{ resumo.atrasadas }}</div></div>
+  <div class="cartao {{ 'cartao-zero' if not resumo.hoje }}"><div class="rotulo">Vencem hoje</div><div class="numero">{{ resumo.hoje }}</div></div>
+  <div class="cartao {{ 'cartao-zero' if not resumo.semana }}"><div class="rotulo">Até o fim da semana</div><div class="numero">{{ resumo.semana }}</div></div>
+  <div class="cartao {{ 'cartao-zero' if not resumo.total }}"><div class="rotulo">No período</div><div class="numero">{{ resumo.total }}</div></div>
+</div>
+
+{% if quem == 'todas' and resumo.por_pessoa %}
+<section class="bloco bloco-compacto">
+  <h2>Por responsável</h2>
+  <div class="gargalos">{% for nome, p in resumo.por_pessoa %}<span class="total-chip"><small>{{ nome }}</small> <strong>{{ p.total }}</strong>{% if p.atrasadas %} <small class="texto-erro">{{ p.atrasadas }} atrasada{{ 's' if p.atrasadas > 1 }}</small>{% endif %}</span>{% endfor %}</div>
+</section>
+{% endif %}
+
+{% if grupos %}
+<form method="post" action="{{ url_for('agenda_concluir') }}" class="form-agenda">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="setor" value="{{ dep }}"><input type="hidden" name="quem" value="{{ quem }}"><input type="hidden" name="periodo" value="{{ periodo }}">
+  {% if algum_marcavel %}<div class="barra-lote">
+    <span class="dica sem-margem">Marque as etapas já entregues e conclua de uma vez. Use "marcar todas" do dia ou da obrigação.</span>
+    <button class="botao pequeno" type="submit">Concluir marcadas</button></div>{% endif %}
+  {% for gr in grupos %}
+  <section class="bloco dia-agenda {{ 'dia-atrasado' if gr.atrasadas }}">
+    <div class="titulo-linha">
+      <h2>{{ gr.rotulo }} <small>{{ gr.itens | length }} item(ns)</small></h2>
+      {% if algum_marcavel and gr.itens | selectattr('pode') | list %}<label class="opcao"><input type="checkbox" data-marcar-grupo="{{ gr.chave }}"> marcar todas do dia</label>{% endif %}
+    </div>
+    {% for nome_item, qtd in gr.por_item %}
+    {% set do_item = gr.itens | selectattr('item', 'equalto', nome_item) | list %}
+    {% set sub = gr.chave ~ '|' ~ loop.index %}
+    <div class="agenda-item-grupo">
+      <div class="agenda-item-titulo"><strong>{{ nome_item }}</strong> <span class="dica">{{ qtd }} empresa{{ 's' if qtd > 1 }}</span>
+        {% if algum_marcavel and do_item | selectattr('pode') | list | length > 1 %}<label class="opcao"><input type="checkbox" data-marcar-sub="{{ sub }}"> marcar todas</label>{% endif %}</div>
+      <ul class="agenda-lista">
+      {% for x in do_item %}
+        <li>
+          {% if x.pode %}<input type="checkbox" name="etapas" value="{{ x.etapa_id }}" data-grupo="{{ gr.chave }}" data-sub="{{ sub }}" aria-label="Concluir {{ nome_item }} – {{ x.empresa }}">{% else %}<span class="chk-vazio"></span>{% endif %}
+          <a href="{{ url_for('tarefa_ver', tid=x.tarefa_id) }}{{ '#etapa-' ~ x.etapa_id if x.etapa_id }}"><strong>{{ x.empresa }}</strong></a>
+          {% if x.codigo %}<span class="dica">cód. {{ x.codigo }}</span>{% endif %}
+          <span class="dica">· {{ comp_br(x.competencia) }}{% if x.vencimento %} · venc. {{ x.vencimento[8:10] }}/{{ x.vencimento[5:7] }}{% endif %}{% if gr.atrasadas %} · prazo {{ x.prazo[8:10] }}/{{ x.prazo[5:7] }} <span class="texto-erro">(há {{ -x.dias }}d)</span>{% endif %}</span>
+          {% if x.comprov %}<span class="etq st-aberto" title="Comprovantes anexados">📎 {{ x.comprov }}</span>{% endif %}
+          {% if quem == 'todas' %}<span class="dica agenda-resp">{{ x.resp_nome or 'sem responsável' }}</span>{% endif %}
+        </li>
+      {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  {% if algum_marcavel %}<div class="acoes"><button class="botao" type="submit">Concluir marcadas</button></div>{% endif %}
+</form>
+{% else %}
+<div class="bloco"><p class="vazio">Nada vencendo neste período. {{ 'Tudo em dia.' if not resumo.atrasadas }}</p></div>
+{% endif %}
+{% endblock %}

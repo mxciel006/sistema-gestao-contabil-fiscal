@@ -1,0 +1,4 @@
+﻿CNPJ_CPF_FORNECEDOR;NOME_FORNECEDOR (opcional);CONTA_CREDITO;OBSERVACAO
+# exemplo: 12345678000199;FORNECEDOR EXEMPLO LTDA;1234;"linhas iniciadas com # são ignoradas; esta tabela tem prioridade sobre o aprendizado"
+11444777000161;CHAVEIRO EXEMPLO LTDA;2233;Exemplo fictício
+52998224000138;MARIA EXEMPLO DESIGN MEI;1810;Exemplo fictício

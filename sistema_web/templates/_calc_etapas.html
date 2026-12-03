@@ -1,0 +1,48 @@
+{# Padrão das calculadoras "de planilha" (01/12/2026): Parâmetros -> Indicadores -> Etapas numeradas -> Ações.
+   Toda planilha de setor convertida em calculadora usa estas macros + static/calc_planilha.js (lista dinâmica,
+   etiquetas, rascunho no navegador, copiar, imprimir e Excel) + um arquivo próprio static/calc_<nome>.js. #}
+
+{# Cabeçalho da calculadora: título, ações e a faixa de parâmetros (caller = campos). #}
+{% macro cabecalho(titulo, subtitulo='', extras=[]) %}
+<div class="cp-topo">
+  <div><h2>{{ titulo }}</h2>{% if subtitulo %}<p class="dica sem-margem">{{ subtitulo }}</p>{% endif %}</div>
+  <div class="acoes cp-acoes nao-imprimir">
+    {% for acao, rotulo in extras %}<button type="button" class="botao" data-acao="{{ acao }}">{{ rotulo }}</button>{% endfor %}
+    <button type="button" class="botao secundario" data-acao="exemplo">Carregar exemplo</button>
+    <button type="button" class="botao secundario" data-acao="limpar">Limpar</button>
+    <button type="button" class="botao secundario" data-acao="copiar">Copiar resumo</button>
+    <button type="button" class="botao secundario" data-acao="imprimir">Imprimir / PDF</button>
+    <button type="button" class="botao" data-acao="excel">Exportar Excel</button>
+  </div>
+</div>
+<span class="dica sem-margem calc-status cp-status nao-imprimir" aria-live="polite"></span>
+<div class="cp-parametros">{{ caller() }}</div>
+{% endmacro %}
+
+{# Indicadores do topo: itens = [(chave, rótulo, dica)]; o JS preenche data-kpi="chave". #}
+{% macro indicadores(itens) %}
+<div class="kpis cp-kpis">
+  {% for k, rotulo, dica in itens %}<div class="kpi" data-kpi="{{ k }}"><small>{{ rotulo }}</small><strong>–</strong>{% if dica %}<span class="dica">{{ dica }}</span>{% endif %}</div>{% endfor %}
+</div>
+{% endmacro %}
+
+{# Etapa numerada (card). caller = conteúdo. #}
+{% macro etapa(n, titulo, dica='', id='') %}
+<section class="cp-etapa"{% if id %} id="{{ id }}"{% endif %}>
+  <header class="cp-etapa-cab"><span class="cp-num">{{ n }}</span>
+    <div><h3>{{ titulo }}</h3>{% if dica %}<p class="dica sem-margem">{{ dica }}</p>{% endif %}</div></header>
+  {{ caller() }}
+</section>
+{% endmacro %}
+
+{# Lista dinâmica: cabeçalho de colunas + corpo + botão adicionar. O modelo da linha fica num <template id="cp-modelo-<nome>">. #}
+{% macro lista(nome, colunas, rotulo_adicionar) %}
+<div class="tabela-rolagem cp-lista-rolagem">
+  <table class="cp-lista" data-lista="{{ nome }}">
+    <thead><tr>{% for c, classe in colunas %}<th class="{{ classe }}">{{ c }}</th>{% endfor %}<th class="cp-col-acao"><span class="sr-only">Remover</span></th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+<p class="cp-vazio dica" data-vazio="{{ nome }}">Nenhum item ainda.</p>
+<button type="button" class="botao secundario cp-adicionar nao-imprimir" data-acao="adicionar" data-lista="{{ nome }}">+ {{ rotulo_adicionar }}</button>
+{% endmacro %}

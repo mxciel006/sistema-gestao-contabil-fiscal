@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block titulo %}Configurações{% endblock %}
+{% block conteudo %}
+<h1>Configurações</h1>
+<div class="cartoes">
+  <div class="cartao">
+    <div class="rotulo">Backup no Z:</div>
+    {% if backup.destino %}
+    <div><strong>{{ backup.ultimo_ok | data_br if backup.ultimo_ok else 'Nunca feito' }}</strong></div>
+    {% if backup.ultimo_erro %}<div class="msg msg-erro espaco-acima quebra-longa">Último backup falhou ({{ backup.erro_em | data_br }}): {{ backup.ultimo_erro }}</div>{% endif %}
+    <div class="dica">Automático a cada 24 h com o sistema ligado. Inclui banco, base, execuções, anexos do Chat e NFs.</div>
+    <form method="post" action="{{ url_for('fazer_backup') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button class="botao secundario pequeno espaco-acima" type="submit">Fazer backup agora</button>
+    </form>
+    {% else %}<div class="dica">Desativado.</div>{% endif %}
+  </div>
+  <div class="cartao" id="continuidade">
+    <div class="rotulo">Restauro e chave</div>
+    {% if backup.restauro_em %}<div class="{{ '' if backup.restauro_ok else 'msg msg-erro' }}"><strong>{{ '✓ Restauro testado' if backup.restauro_ok else '✗ Restauro com problema' }}</strong>
+      <span class="dica">{{ backup.restauro_em | data_br }}</span></div>
+    <div class="dica">{{ backup.restauro_msg }}</div>{% else %}<div class="dica">Restauro ainda não testado.</div>{% endif %}
+    <form method="post" action="{{ url_for('testar_restauro') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button class="botao secundario pequeno espaco-acima" type="submit">Testar restauro agora</button></form>
+    <div class="dica espaco-acima">A chave das senhas visíveis não vai para o backup (segurança). Guarde uma cópia em local
+      seguro, fora do Z:, como um cofre de senhas. Sem ela, se o PC for perdido, os logins continuam funcionando, mas as
+      senhas deixam de ser visíveis e precisam ser redefinidas.</div>
+    <form method="post" action="{{ url_for('baixar_chave') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button class="botao secundario pequeno espaco-acima" type="submit">Baixar cópia da chave</button></form>
+  </div>
+  <div class="cartao">
+    <div class="rotulo">Sistema</div>
+    <div><strong>Gestão Contábil e Fiscal v{{ versao_sistema }}</strong></div>
+    <div class="dica">Motor Despesas v{{ versao }}</div>
+    <div class="dica espaco-acima">Base:<br><span class="caminho">{{ pasta_base }}</span></div>
+    <div class="dica">Dados:<br><span class="caminho">{{ pasta_dados }}</span></div>
+  </div>
+  <div class="cartao">
+    <div class="rotulo">Atalho do Portal</div>
+    <form method="post" action="{{ url_for('portal_salvar') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label class="sr" for="portal_url">Endereço do Portal</label>
+      <input type="text" id="portal_url" name="portal_url" value="{{ portal_url }}" maxlength="300">
+      <button class="botao secundario pequeno espaco-acima" type="submit">Salvar endereço</button>
+    </form>
+    <div class="dica">Abre em nova aba pelo botão da barra superior. Símbolo: <span class="caminho">sistema_web/static/portal_logo.svg</span> (escudo da página oficial de login do Portal).</div>
+  </div>
+  <div class="cartao">
+    <div class="rotulo">Senha do Admin esquecida</div>
+    <p class="dica">No PC servidor, rode <strong>Redefinir_Senha.bat</strong> e informe o usuário (padrão: admin).</p>
+  </div>
+</div>
+
+<div class="grade-2">
+  <section class="bloco">
+    <h2>Gerar tarefas</h2>
+    <p class="dica">As tarefas da competência anterior são geradas sozinhas no início de cada mês (competência atual: {{ comp[5:7] }}/{{ comp[:4] }}).
+      Use aqui depois de cadastrar obrigações ou empresas novas, ou para outra competência: só cria o que falta.</p>
+    <form method="post" action="{{ url_for('tarefas_gerar') }}" class="acoes">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label class="sr" for="g-comp">Competência</label>
+      <input type="month" id="g-comp" name="competencia" value="{{ comp }}" required class="campo-mes">
+      <button class="botao pequeno" type="submit">Gerar tarefas da competência</button>
+    </form>
+    <h3 class="espaco-acima">Começar as tarefas a partir de</h3>
+    <p class="dica">Na implantação, escolha a primeira competência que o sistema deve acompanhar (ex.: 11/2026), para não nascerem
+      tarefas de meses já entregues, com prazo vencido. Vazio = automático (mês anterior ao atual).</p>
+    <form method="post" action="{{ url_for('tarefas_inicio') }}" class="acoes">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label class="sr" for="i-comp">Competência inicial</label>
+      <input type="month" id="i-comp" name="competencia" value="{{ inicio }}" class="campo-mes">
+      <button class="botao secundario pequeno" type="submit">Salvar início</button>
+    </form>
+  </section>
+  <section class="bloco" id="feriados">
+    <h2>Feriados</h2>
+    <p class="dica">Usados nos prazos "antecipar/adiar se não for dia útil". Sem UF = nacional (vale para tudo); com UF =
+      estadual (obrigações estaduais e municipais da UF); com UF e município = municipal (obrigações municipais da cidade).</p>
+    <form method="post" action="{{ url_for('feriado_salvar') }}" class="acoes">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="date" name="data" required aria-label="Data" class="campo-mes">
+      <input type="text" name="descricao" maxlength="80" required placeholder="Descrição" aria-label="Descrição" class="campo-desc">
+      <select name="uf" aria-label="UF (vazio = nacional)"><option value="">Nacional</option>{% for u in ufs %}<option>{{ u }}</option>{% endfor %}</select>
+      <input type="text" name="municipio" maxlength="60" placeholder="Município (opcional)" aria-label="Município" class="campo-desc">
+      <button class="botao pequeno" type="submit">Adicionar</button>
+    </form>
+    <div class="tabela-rolagem quadro-log quadro-log-curto espaco-acima"><table class="tabela-limpa">
+      <tbody>{% for f in feriados %}<tr><td class="sem-quebra">{{ f.data[8:10] }}/{{ f.data[5:7] }}/{{ f.data[:4] }}</td><td>{{ f.descricao }}</td><td class="dica">{{ (f.municipio ~ '/' ~ f.uf) if f.municipio else (f.uf or 'nacional') }}</td>
+        <td><details class="popover popover-inline"><summary class="botao secundario pequeno">Excluir</summary>
+          <div class="caixa-suspensa"><form method="post" action="{{ url_for('feriado_excluir', fid=f.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <p class="dica sem-margem">Excluir o feriado {{ f.data[8:10] }}/{{ f.data[5:7] }}/{{ f.data[:4] }}? Vale para as tarefas geradas daqui em diante.</p>
+            <button class="botao botao-perigo pequeno espaco-acima" type="submit">Confirmar exclusão</button></form></div></details></td></tr>
+      {% else %}<tr><td class="vazio">Nenhum feriado cadastrado.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+</div>
+{% endblock %}

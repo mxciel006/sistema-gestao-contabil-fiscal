@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Nova execução{% endblock %}
+{% block conteudo %}
+<h1>Nova execução</h1>
+<div class="bloco">
+  <form method="post" action="{{ url_for('nova_execucao') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label for="arquivos">Arquivos do mês</label>
+    <input class="campo-arquivo" type="file" id="arquivos" name="arquivos" multiple required accept="{{ extensoes }}">
+    <p class="dica">Selecione ou arraste de uma vez os relatórios do ERP (<strong>Lançamentos</strong>,
+      <strong>Balancete</strong> e <strong>Entradas</strong>) e, se houver, a planilha <strong>Despesas</strong> preenchida.
+      O tipo de cada arquivo é identificado pelo conteúdo, não pelo nome. Aceitos: {{ extensoes }}.</p>
+    <ul class="lista-dicas">
+      <li>Com a planilha Despesas: o sistema preenche DÉBITO/CRÉDITO e separa o que importar do que segregar.</li>
+      <li>Sem a planilha Despesas: a Despesas é montada só com os relatórios do ERP.</li>
+      <li>No primeiro uso de uma empresa o Balancete é obrigatório (plano de contas).</li>
+    </ul>
+    <p class="dica">Não sabe exportar? <a href="{{ url_for('como_baixar') }}">Veja como baixar os arquivos do ERP</a>.</p>
+    <div class="acoes"><button class="botao" type="submit">Enviar e analisar</button></div>
+  </form>
+</div>
+{% endblock %}

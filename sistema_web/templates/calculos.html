@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Cálculos{% endblock %}
+{% block cabeca %}<link rel="stylesheet" href="{{ estatico('calc_impressao.css') }}">
+<script src="{{ estatico('calculos.js') }}" defer></script>
+{% if dep == 'DP' %}<script src="{{ estatico('calc_planilha.js') }}" defer></script><script src="{{ estatico('calc_escala.js') }}" defer></script>{% endif %}
+{% if dep == 'FISCAL' %}<script src="{{ estatico('calc_planilha.js') }}" defer></script><script src="{{ estatico('icmsst_regras.js') }}" defer></script><script src="{{ estatico('calc_icmsst.js') }}" defer></script><script src="{{ estatico('antecipacao_regras.js') }}" defer></script><script src="{{ estatico('calc_antecipacao.js') }}" defer></script><script src="{{ estatico('confronto_nfe.js') }}" defer></script><script src="{{ estatico('danfe_lote.js') }}" defer></script><link rel="stylesheet" href="{{ estatico('confronto_nfe.css') }}">{% endif %}{% endblock %}
+{% block conteudo %}
+{# cabeçalho só da impressão/PDF (01/12/2026): data e hora à esquerda, "Cálculos" + logo oficial à direita;
+   o cabeçalho nativo do navegador é suprimido por @page em calc_impressao.css #}
+<div class="calc-cab-impressao" aria-hidden="true">
+  <span class="calc-cab-data" data-impressao-data></span>
+  <span class="calc-cab-marca"><span>Cálculos · Dep. {{ dep_nome }}</span><img src="{{ estatico('sgcf_logo_impressao.png') }}" alt="Sistema"></span>
+</div>
+<div class="titulo-linha">
+  <h1>Cálculos <small>calculadoras de uso rápido do Dep. {{ dep_nome }}</small></h1>
+</div>
+{# com uma calculadora só (Contábil, 03/12/2026) a barra de abas não aparece #}
+{% if abas|length > 1 %}<nav class="abas" aria-label="Calculadoras" role="tablist">
+  {% for k, nome in abas %}<a class="{{ 'ativo' if aba == k }}" href="{{ url_for('calculos', setor=setor, aba=k) }}" data-aba="{{ k }}" role="tab" aria-selected="{{ 'true' if aba == k else 'false' }}">{{ nome }}</a>{% endfor %}
+</nav>{% endif %}
+<noscript><div class="msg msg-erro">As calculadoras funcionam no navegador: habilite o JavaScript.</div></noscript>
+{% include "calculos_" ~ setor ~ ".html" %}
+{% endblock %}

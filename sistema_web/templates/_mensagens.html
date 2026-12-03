@@ -1,0 +1,9 @@
+{% with mensagens = get_flashed_messages(with_categories=true) %}{% if mensagens %}
+<div class="toasts" aria-live="polite">
+{% for categoria, texto in mensagens %}{% set cat = categoria if categoria in ('sucesso', 'aviso', 'erro') else 'aviso' %}
+  <div class="toast toast-{{ cat }}" role="{{ 'alert' if cat == 'erro' else 'status' }}"><span>{{ texto }}</span>
+    <button type="button" class="toast-fechar" aria-label="Fechar" title="Fechar">×</button></div>
+{% endfor %}
+</div>
+{% endif %}{% endwith %}
+{% if erro %}<div class="msg msg-erro" role="alert">{{ erro }}</div>{% endif %}

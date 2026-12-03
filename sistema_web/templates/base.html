@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark" data-theme-user="{{ g.usuario.id if g.get('usuario') else 'visitante' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Gestão Contábil e Fiscal{% endblock %} · Sistema</title>
+  <script src="{{ estatico('tema.js') }}"></script>
+  <link rel="stylesheet" href="{{ estatico('estilo.css') }}">
+  <link rel="icon" href="{{ estatico('sgcf.ico') }}">
+  <script src="{{ estatico('menu.js') }}" defer></script>
+  {% if usuario %}<script src="{{ estatico('chat.js') }}" defer></script>{% endif %}
+  {% block cabeca %}{% endblock %}
+</head>
+<body>
+{% block corpo %}
+<input type="checkbox" id="menu-recolher" class="menu-recolher">
+<div class="app">
+<span id="presenca-cfg" hidden data-url="{{ url_for('presenca_sinal') }}" data-csrf="{{ csrf_token() }}" data-intervalo="{{ presenca_intervalo }}" data-codigo="{{ codigo_sistema }}"></span>
+<aside class="lateral" aria-label="Menu principal">
+  <a class="logo" href="{{ url_for('painel') }}" title="Sistema de Gestão Contábil e Fiscal">
+    <span class="logo-selo"><img src="{{ estatico('sgcf_simbolo.png') }}" alt="Sistema" width="256" height="256"></span>
+    <span class="logo-texto marca-palavras"><strong>SISTEMA</strong><small>Gestão Contábil e Fiscal</small></span>
+  </a>
+  <div class="perfil">
+    <span class="avatar">{% if foto_url %}<img src="{{ foto_url }}" alt="" class="avatar-img">{% else %}{{ iniciais }}{% endif %}<span class="pres pres-on" data-presenca="{{ usuario.id }}" title="Online"></span></span>
+    <div class="perfil-txt">
+      <strong>{{ usuario.nome }}{% if admin %} (Você){% endif %}</strong>
+      <small>{{ 'Acesso Total' if admin else 'Dep. ' ~ usuario.dep_nome }}</small>
+    </div>
+  </div>
+  <nav class="menu">
+    {% if admin %}
+    <a class="item {{ 'ativo' if request.endpoint == 'painel' }}" href="{{ url_for('painel') }}">
+      {{ icone('painel') }}<span>Visão Geral</span></a>
+    {% endif %}
+    <a class="item {{ 'ativo' if request.endpoint == 'minhas_tarefas' }}" href="{{ url_for('minhas_tarefas') }}">
+      {{ icone('tarefa') }}<span>Minhas tarefas</span></a>
+    <a class="item {{ 'ativo' if request.endpoint == 'agenda_tela' }}" href="{{ url_for('agenda_tela') }}">
+      {{ icone('calendario') }}<span>Agenda de vencimentos</span></a>
+    <a class="item item-chat {{ 'ativo' if request.endpoint == 'chat_tela' }}" href="{{ url_for('chat_tela') }}" data-chat-menu>
+      {{ icone('lista') }}<span>Chat</span><span class="badge-menu" data-chat-badge hidden></span></a>
+    {% for d in deps_menu %}
+    <details class="grupo cor-{{ d.cor }}" {{ 'open' if dep_ativo == d.codigo }}>
+      <summary class="item {{ 'ativo' if dep_ativo == d.codigo }}">{{ icone(d.icone) }}<span>Dep. {{ d.nome }}</span>{{ icone('seta', 'ic seta') }}</summary>
+      <a class="subitem {{ 'ativo' if request.endpoint == 'ver_departamento' and dep_ativo == d.codigo }}"
+         href="{{ url_for('ver_departamento', codigo=d.codigo) }}">Painel do setor</a>
+      <a class="subitem {{ 'ativo' if request.endpoint == 'tarefas_setor' and request.view_args.dep == d.codigo }}"
+         href="{{ url_for('tarefas_setor', dep=d.codigo) }}">Tarefas por empresa</a>
+      {% for ga in ganchos_menu[d.codigo] %}
+        {% if ga.tipo == 'MODULO' and ga.destino in modulos %}
+        <a class="subitem {{ 'ativo' if no_despesas and ga.destino == 'despesas' }}" href="{{ url_for(modulos[ga.destino][2]) }}">{{ ga.nome }}</a>
+        {% elif ga.tipo == 'LINK' %}
+        <a class="subitem" href="{{ ga.destino }}" target="_blank" rel="noopener noreferrer">{{ ga.nome }} {{ icone('externo', 'ic mini') }}</a>
+        {% endif %}
+      {% endfor %}
+      {% if d.codigo in ('CONTABIL','FISCAL') %}
+      <a class="subitem {{ 'ativo' if request.endpoint == 'pendencias_fiscal_tela' }}" href="{{ url_for('pendencias_fiscal_tela') }}">Pendências Contábil × Fiscal</a>
+      {% endif %}
+      {% if d.codigo == 'CONTABIL' %}
+      <a class="subitem {{ 'ativo' if (request.endpoint or '').startswith('nf_') }}" href="{{ url_for('nf_lotes') }}">NF de Serviços</a>
+      {% endif %}
+      {% if d.codigo in calculos_setores %}
+      <a class="subitem {{ 'ativo' if request.endpoint == 'calculos' and dep_ativo == d.codigo }}" href="{{ url_for('calculos', setor=d.codigo|lower) }}">Cálculos</a>
+      {% endif %}
+    </details>
+    {% endfor %}
+    <a class="item {{ 'ativo' if request.endpoint in ('empresas_lista', 'empresa_ficha') }}" href="{{ url_for('empresas_lista') }}">
+      {{ icone('carteira') }}<span>Empresas e Carteira</span></a>
+    <a class="item {{ 'ativo' if request.endpoint == 'modelos_lista' }}" href="{{ url_for('modelos_lista') }}">
+      {{ icone('calendario') }}<span>Obrigações</span></a>
+    <a class="item {{ 'ativo' if (request.endpoint or '').startswith('pop') }}" href="{{ url_for('pops_lista') }}">
+      {{ icone('info') }}<span>Ajuda / POPs</span></a>
+    {% if admin %}
+    <a class="item {{ 'ativo' if request.endpoint == 'acessos' }}" href="{{ url_for('acessos') }}">
+      {{ icone('relogio') }}<span>Logs de Acesso</span></a>
+    <a class="item item-admin {{ 'ativo' if request.endpoint == 'senhas' }}" href="{{ url_for('senhas') }}">
+      {{ icone('cadeado') }}<span>Gerenciar Senhas<small>(Apenas Admin)</small></span></a>
+    {% endif %}
+  </nav>
+  <div class="lateral-rodape">
+    {% if admin %}
+    <a class="item {{ 'ativo' if request.endpoint == 'configuracoes' }}" href="{{ url_for('configuracoes') }}">
+      {{ icone('engrenagem') }}<span>Configurações</span></a>
+    {% endif %}
+    <span class="item versao">{{ icone('info') }}<span>Versão v{{ versao_sistema }}</span></span>
+  </div>
+</aside>
+<label for="menu-recolher" class="veu" aria-hidden="true"></label>
+<span id="chat-cfg" hidden data-eu="{{ usuario.id }}" data-admin="{{ '1' if admin else '0' }}" data-csrf="{{ csrf_token() }}"
+      data-reacoes="{{ chat_reacoes | join(' ') }}" data-aviso="{{ chat_aviso }}"
+      data-url-novidades="{{ url_for('chat_novidades') }}" data-url-conversas="{{ url_for('chat_lista_api') }}"
+      data-url-busca="{{ url_for('chat_busca') }}" data-url-direta="{{ url_for('chat_direta') }}"
+      data-url-grupo="{{ url_for('chat_grupo_salvar') }}" data-url-conversa="/chat/api/c/" data-url-mensagem="/chat/api/m/"
+      data-url-anexo="/chat/anexo/" data-fotos='{{ fotos_mapa | tojson }}'></span>
+
+
+<div class="principal">
+  <header class="barra">
+    <label for="menu-recolher" class="botao-icone" title="Mostrar/recolher menu">{{ icone('menu') }}<span class="sr">Menu</span></label>
+    <div class="barra-acoes">
+      {% include '_tema.html' %}
+      <a class="atalho-portal" href="{{ portal_url }}" target="_blank" rel="noopener noreferrer" title="Abrir Portal" aria-label="Abrir Portal (nova aba)">
+        {% if portal_logo %}<img src="{{ estatico(portal_logo) }}" alt="" class="portal-escudo{{ ' portal-png' if portal_logo.endswith('.png') }}">{% endif %}<span class="portal-selo">Portal</span>
+        <span class="portal-seta" aria-hidden="true">↗</span></a>
+      {% if pops_tela %}<a class="botao secundario pequeno ajuda-tela" href="{{ url_for('pop_ver', pid=pops_tela[0].id) if pops_tela | length == 1 else url_for('pops_lista', tela=request.endpoint) }}" title="{{ pops_tela | map(attribute='titulo') | join(' · ') }}">? Ajuda desta tela</a>{% endif %}
+      <details class="suspenso sino" data-url="{{ url_for('notificacoes_lidas') }}" data-csrf="{{ csrf_token() }}">
+        <summary class="botao-icone" title="Notificações">{{ icone('sino') }}
+          {% if nao_lidas %}<span class="badge-notif">{{ nao_lidas }}</span>{% endif %}
+          <span class="sr">Notificações</span></summary>
+        <div class="caixa-suspensa">
+          <strong>Notificações</strong>
+          {% for n in notificacoes %}
+          {% if n.url_tarefa or n.url %}<a class="notif notif-{{ n.tipo }} {{ 'notif-lida' if n.lida }}" href="{{ n.url if n.url else url_for('tarefa_ver', tid=n.url_tarefa) }}">{{ icone('alerta' if n.tipo == 'evento' else 'relogio', 'ic mini') }}<span>{{ n.texto }}</span></a>
+          {% else %}<div class="notif notif-{{ n.tipo }} {{ 'notif-lida' if n.lida }}">{{ icone('alerta' if n.tipo == 'evento' else 'relogio', 'ic mini') }}<span>{{ n.texto }}</span></div>{% endif %}
+          {% else %}<p class="dica">Nada pendente.</p>{% endfor %}
+        </div>
+      </details>
+      <details class="suspenso conta">
+        <summary class="avatar avatar-barra" title="{{ usuario.nome }}">{% if foto_url %}<img src="{{ foto_url }}" alt="" class="avatar-img">{% else %}{{ iniciais }}{% endif %}<span class="pres pres-on" data-presenca="{{ usuario.id }}"></span></summary>
+        <div class="caixa-suspensa">
+          <strong>{{ usuario.nome }}</strong>
+          <span class="dica">Usuário: {{ usuario.login }} · {{ 'Admin' if admin else usuario.dep_nome }}</span>
+          <a href="{{ url_for('perfil') }}">{{ icone('pessoa', 'ic mini') }} Meu perfil</a>
+          <a href="{{ url_for('minha_senha') }}">{{ icone('cadeado', 'ic mini') }} Minha senha</a>
+          <form method="post" action="{{ url_for('sair') }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <button class="botao-link" type="submit">{{ icone('sair', 'ic mini') }} Sair</button>
+          </form>
+        </div>
+      </details>
+    </div>
+  </header>
+  <main class="conteudo">
+    {% if no_despesas %}
+    <nav class="abas abas-modulo" aria-label="Conciliação de Despesas">
+      <a class="{{ 'ativo' if request.endpoint == 'despesas' }}" href="{{ url_for('despesas') }}">Conciliação de Despesas</a>
+      <a class="{{ 'ativo' if request.endpoint == 'nova_execucao' }}" href="{{ url_for('nova_execucao') }}">Nova execução</a>
+      <a class="{{ 'ativo' if request.endpoint in ('historico', 'ver_execucao', 'ver_conferencia') }}" href="{{ url_for('historico') }}">Histórico</a>
+      <a class="{{ 'ativo' if request.endpoint == 'despesas_linhas' }}" href="{{ url_for('despesas_linhas') }}">Linhas e baixas</a>
+      <a class="{{ 'ativo' if request.endpoint == 'despesas_movimento' }}" href="{{ url_for('despesas_movimento') }}">Movimento bancário</a>
+      <a class="{{ 'ativo' if request.endpoint == 'ver_depara' }}" href="{{ url_for('ver_depara') }}">De-Para</a>
+      <a class="{{ 'ativo' if request.endpoint == 'despesas_regras' }}" href="{{ url_for('despesas_regras') }}">Regras de histórico</a>
+      <a class="{{ 'ativo' if request.endpoint == 'ajuda' }}" href="{{ url_for('ajuda') }}">Ajuda</a>
+    </nav>
+    {% endif %}
+    {% include "_mensagens.html" %}
+    {% block conteudo %}{% endblock %}
+  </main>
+  <footer class="rodape">Sistema de Gestão Contábil e Fiscal v{{ versao_sistema }}</footer>
+</div>
+</div>
+{% endblock %}
+</body>
+</html>

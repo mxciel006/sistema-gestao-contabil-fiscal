@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titulo %}{{ p.codigo }} · {{ p.titulo }}{% endblock %}
+{% block cabeca %}<script src="{{ estatico('pops.js') }}" defer></script>{% endblock %}
+{% macro lista_itens(texto, ordenada=True) %}
+{% set its = itens(texto) %}
+{% if its %}
+{% if ordenada %}<ol class="pop-passos">{% else %}<ul class="pop-lista">{% endif %}
+{% for i in its %}
+  {% if i.secao %}</{{ 'ol' if ordenada else 'ul' }}><h3 class="pop-secao">{{ i.secao }}</h3><{{ 'ol class="pop-passos"' if ordenada else 'ul class="pop-lista"' }}>
+  {% else %}<li>{{ i.texto }}{% if i.detalhes %}<ul>{% for d in i.detalhes %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}</li>{% endif %}
+{% endfor %}
+</{{ 'ol' if ordenada else 'ul' }}>
+{% endif %}
+{% endmacro %}
+{% block conteudo %}
+<div class="titulo-linha nao-imprimir">
+  <a class="botao secundario pequeno" href="{{ url_for('pops_lista') }}">← Ajuda / POPs</a>
+  <span class="acoes-linha">
+    <button type="button" class="botao secundario pequeno" data-imprimir>Imprimir / salvar PDF</button>
+    {% if admin and not antiga %}<a class="botao pequeno" href="{{ url_for('pop_editar', pid=p.id) }}">Editar</a>{% endif %}
+  </span>
+</div>
+{% if antiga %}<div class="msg msg-aviso">Versão {{ p.versao }} de {{ p.em | data_br }} por {{ p.por }}{% if p.motivo %} ({{ p.motivo }}){% endif %} — versão antiga, só consulta. <a href="{{ url_for('pop_ver', pid=pid) }}">Ver a atual</a></div>{% endif %}
+{% if p.situacao == 'RASCUNHO' %}<div class="msg msg-aviso nao-imprimir">Rascunho a revisar: confira a tela do sistema antes de seguir. Se algo estiver diferente, vale a tela — avise o Admin.</div>{% endif %}
+
+<article class="pop">
+  <header class="pop-cabecalho">
+    <span class="pop-codigo">{{ p.codigo }} · versão {{ p.versao }}</span>
+    <h1>{{ p.titulo }}</h1>
+    <div class="pop-etiquetas">
+      <span class="etq">{{ setores_p[p.setor] }}</span>
+      <span class="etq pop-sis-{{ p.sistema }}">{{ sistemas_p[p.sistema] }}</span>
+      <span class="etq st-aberto">{{ periodos_p[p.periodicidade] }}</span>
+      <span class="etq pop-sit-{{ p.situacao }}">{{ situacoes_p[p.situacao] }}</span>
+    </div>
+    {% if p.revisado_em or p.proxima_revisao %}<p class="dica">{% if p.revisado_em %}Revisado em {{ p.revisado_em[8:10] }}/{{ p.revisado_em[5:7] }}/{{ p.revisado_em[:4] }}{% endif %}{% if p.proxima_revisao %} · próxima revisão {{ p.proxima_revisao[8:10] }}/{{ p.proxima_revisao[5:7] }}/{{ p.proxima_revisao[:4] }}{% endif %}</p>{% endif %}
+  </header>
+
+  {% if p.objetivo %}<section class="pop-bloco"><h2>Objetivo</h2>{% for l in p.objetivo.splitlines() if l.strip() %}<p>{{ l }}</p>{% endfor %}</section>{% endif %}
+  {% if p.prerequisitos %}<section class="pop-bloco"><h2>Antes de começar</h2>{{ lista_itens(p.prerequisitos, False) }}</section>{% endif %}
+  <section class="pop-bloco"><h2>Passo a passo</h2>{{ lista_itens(p.passos) }}</section>
+  {% if p.atencao %}<section class="pop-bloco pop-atencao"><h2>Pontos de atenção / o que evitar</h2>{{ lista_itens(p.atencao, False) }}</section>{% endif %}
+  {% if p.conferencia %}<section class="pop-bloco"><h2>Conferência rápida (antes de dar por concluído)</h2>{{ lista_itens(p.conferencia, False) }}</section>{% endif %}
+  <section class="pop-bloco"><h2>Vídeos, prints e materiais</h2>{% if links %}<ul class="pop-lista">
+    {% for l in links %}<li>{% if l.url %}<a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.rotulo }}</a>{% else %}<code class="caminho">{{ l.rotulo }}</code>{% endif %}</li>{% endfor %}</ul>
+    {% else %}<p class="dica sem-margem">Nenhum vídeo ou material vinculado ainda.</p>{% endif %}</section>
+  {% if p.fontes %}<section class="pop-bloco pop-fontes"><h2>Fontes</h2>{{ lista_itens(p.fontes, False) }}</section>{% endif %}
+</article>
+
+{% if versoes %}
+<section class="bloco nao-imprimir">
+  <h2>Histórico de versões</h2>
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Versão</th><th>Data</th><th>Por</th><th>Motivo</th></tr></thead>
+    <tbody>{% for v in versoes %}<tr><td><a href="{{ url_for('pop_versao', pid=pid or p.id, v=v.versao) }}">v{{ v.versao }}</a></td><td class="sem-quebra">{{ v.em | data_br }}</td><td>{{ v.por | pessoa }}</td><td>{{ v.motivo or '' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% from "_macros.html" import senha_olho with context %}
+{% block titulo %}Gerenciar Senhas{% endblock %}
+{% block conteudo %}
+<h1>Gerenciar Senhas <small class="dica">(Exclusivo Admin)</small></h1>
+
+{% if temporaria %}
+<div class="bloco bloco-temporaria" role="alert">
+  <h2>{{ icone('cadeado', 'ic mini') }} Senha temporária de {{ temporaria.usuario.nome }}</h2>
+  <p>Usuário: <code class="caminho">{{ temporaria.usuario.login }}</code> &nbsp; Senha temporária:
+    <code class="caminho senha-temp">{{ temporaria.senha }}</code></p>
+  <p class="dica">Anote agora e entregue pessoalmente ao colaborador: <strong>ela não será mostrada de novo</strong>.
+    No primeiro acesso o sistema exige que ele crie a própria senha.</p>
+</div>
+{% endif %}
+
+{% if confirmar %}
+<div class="bloco bloco-alerta">
+  <h2>Redefinir a senha de {{ confirmar.nome }} ({{ confirmar.login }})?</h2>
+  <p class="dica">A senha atual deixa de valer e a sessão aberta dele é encerrada. O sistema gera uma senha temporária.</p>
+  <form method="post" action="{{ url_for('senha_redefinir', uid=confirmar.id) }}" class="acoes">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="botao" type="submit">Gerar senha temporária</button>
+    <a class="botao secundario" href="{{ url_for('senhas') }}">Cancelar</a>
+  </form>
+</div>
+{% endif %}
+
+{% if excluir %}
+<div class="bloco bloco-alerta bloco-excluir" role="alertdialog" aria-labelledby="titulo-excluir">
+  <h2 id="titulo-excluir">{{ icone('alerta', 'ic mini') }} Excluir {{ excluir.nome }} ({{ excluir.login }})?</h2>
+  <ul class="lista-dicas">
+    <li>{{ excluir.nome }} deixa de entrar no sistema na hora (a sessão aberta é encerrada) e sai das listas de usuários, da carteira e do quadro Equipe.</li>
+    <li><strong>Ficam sem responsável:</strong> {{ vinc_excluir.empresas }} empresa(s) da carteira, {{ vinc_excluir.tarefas }} tarefa(s) aberta(s)
+      (inclusive em revisão), {{ vinc_excluir.revisoes }} revisão(ões), que voltam para a fila do setor.</li>
+    <li><strong>Nada do histórico é apagado:</strong> tarefas concluídas, etapas marcadas, eventos e logs continuam mostrando o nome, com a marca "(conta excluída)".</li>
+    <li>Pode ser restaurado(a) por <strong>20 dias</strong> (os vínculos não voltam sozinhos). Depois disso a exclusão é permanente e o login fica livre para outra pessoa.</li>
+  </ul>
+  <form method="post" action="{{ url_for('usuario_excluir', uid=excluir.id) }}" class="grade-form" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div><label for="confirmacao">Para confirmar, digite o login <code class="caminho">{{ excluir.login }}</code></label>
+      <input type="text" id="confirmacao" name="confirmacao" required autocapitalize="none" autofocus></div>
+    <div class="largo acoes">
+      <button class="botao botao-perigo" type="submit">Excluir usuário</button>
+      <a class="botao secundario" href="{{ url_for('senhas') }}">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+<section class="bloco bloco-senhas" id="usuarios">
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Usuário</th><th>Login</th><th>Departamento</th><th>Perfil</th><th>Senha</th><th>Último acesso</th><th></th></tr></thead>
+    <tbody>
+    {% for u in usuarios %}
+      <tr class="{{ 'linha-inativa' if not u.ativo }} {{ 'linha-destaque' if editar == u.id }}">
+        <td><strong>{{ u.nome }}</strong>{% if not u.ativo %} <span class="etq etq-LOGIN_FALHA">desativado</span>{% endif %}</td>
+        <td>{{ u.login }}</td>
+        <td>{{ u.dep_nome or 'Todos' }}</td>
+        <td><span class="etq {{ 'etq-admin' if u.perfil == 'ADMIN' }}">{{ 'Admin' if u.perfil == 'ADMIN' else 'Colaborador' }}</span>
+          {% if u.coordenador %}<span class="etq etq-ROTINA">coordenador</span>{% endif %}</td>
+        <td><div class="celula-senha">
+          {{ senha_olho(u, visivel) }}
+          <span class="etq {{ 'etq-SENHA_REDEFINIDA' if u.trocar_senha else 'etq-LOGIN_OK' }}">{{ 'temporária' if u.trocar_senha else 'definida pelo usuário' }}</span>
+        </div></td>
+        <td class="sem-quebra">{{ u.ultimo_login | data_br if u.ultimo_login else '—' }}</td>
+        <td class="sem-quebra">
+          {% if u.ativo and u.id != usuario.id %}<a class="botao pequeno" href="{{ url_for('senhas', confirmar=u.id) }}">Redefinir senha</a>{% endif %}
+          <a class="botao secundario pequeno" href="{{ url_for('senhas', editar=u.id) }}#form-usuario">Editar</a>
+          <details class="popover"><summary class="botao secundario pequeno">Foto</summary>
+            <div class="caixa-suspensa"><form method="post" action="{{ url_for('usuario_foto', uid=u.id) }}">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+              <label for="foto-{{ u.id }}">Foto de {{ u.nome.split()[0] }}</label>
+              <select id="foto-{{ u.id }}" name="foto">
+                <option value="">Iniciais do nome (sem foto)</option>
+                {% for k, f in fotos_opcoes.items() %}<option value="{{ k }}" {{ 'selected' if u.foto == k }}>{{ f.nome }}</option>{% endfor %}
+              </select>
+              <button class="botao pequeno espaco-acima" type="submit">Salvar foto</button></form></div></details>
+          {% if u.id != usuario.id %}<a class="botao botao-perigo pequeno" href="{{ url_for('senhas', excluir=u.id) }}">Excluir</a>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="aviso-seguranca">{{ icone('alerta', 'ic mini') }} Apenas o Administrador pode visualizar e redefinir as
+    senhas dos colaboradores. As senhas ficam cifradas no banco (a chave fica separada, neste PC) e cada consulta ou
+    redefinição é registrada no log de acessos. "Temporária" = gerada pelo Admin e ainda não trocada pelo colaborador.</div>
+</section>
+
+{% if excluidos %}
+<section class="bloco">
+  <div class="titulo-linha"><h2>Excluídos <small>restauráveis por 20 dias; depois a exclusão é permanente</small></h2></div>
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Usuário</th><th>Login</th><th>Departamento</th><th>Excluído em</th><th>Por</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+    {% for u in excluidos %}
+      <tr class="linha-inativa">
+        <td><strong>{{ u.nome }}</strong></td>
+        <td>{{ '—' if u.expurgado_em else u.login }}</td>
+        <td>{{ u.dep_nome or 'Todos' }}</td>
+        <td class="sem-quebra">{{ u.excluido_em | data_br }}</td>
+        <td>{{ u.excluido_por or '' }}</td>
+        <td>{% if u.pode_restaurar %}restaurável até {{ u.restaurar_ate.strftime('%d/%m/%Y') }}{% else %}<span class="etq etq-LOGIN_FALHA">excluído permanentemente</span>{% endif %}</td>
+        <td>{% if u.pode_restaurar %}<form method="post" action="{{ url_for('usuario_restaurar', uid=u.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button class="botao secundario pequeno" type="submit">Restaurar</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{% set u_ed = (usuarios | selectattr('id', 'equalto', editar) | first) if editar else None %}
+{% set f = form or u_ed or {} %}
+<section class="bloco" id="form-usuario">
+  <h2>{{ 'Editar ' ~ u_ed.nome if u_ed else 'Novo colaborador' }}</h2>
+  <form method="post" action="{{ url_for('usuario_salvar') }}" class="grade-form" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {% if u_ed %}<input type="hidden" name="id" value="{{ u_ed.id }}">{% endif %}
+    <div><label for="nome">Nome</label>
+      <input type="text" id="nome" name="nome" maxlength="60" required value="{{ f.nome or '' }}"></div>
+    <div><label for="login">Usuário de acesso</label>
+      <input type="text" id="login" name="login" maxlength="30" value="{{ f.login or '' }}" autocapitalize="none"
+             {{ 'readonly' if u_ed else 'required' }} placeholder="ex.: carlos.fiscal"></div>
+    <div><label for="perfil">Perfil</label>
+      <select id="perfil" name="perfil">
+        <option value="COLABORADOR" {{ 'selected' if f.perfil != 'ADMIN' }}>Colaborador (só o próprio departamento)</option>
+        <option value="ADMIN" {{ 'selected' if f.perfil == 'ADMIN' }}>Admin (acesso total)</option>
+      </select></div>
+    <div><label for="departamento">Departamento</label>
+      <select id="departamento" name="departamento">
+        <option value="">— (Admin vê todos) —</option>
+        {% for d in deps %}<option value="{{ d.codigo }}" {{ 'selected' if f.departamento == d.codigo }}>{{ d.nome }}</option>{% endfor %}
+      </select></div>
+    <div><label>Coordenação</label>
+      <label class="opcao"><input type="checkbox" name="coordenador" value="1" {{ 'checked' if f.coordenador in (1, '1', True) }}>
+        Coordenador do setor (cuida das obrigações e da carteira do setor)</label></div>
+    {% if u_ed %}
+    <div><label for="ativo">Situação</label>
+      <select id="ativo" name="ativo">
+        <option value="1" {{ 'selected' if u_ed.ativo }}>Ativo</option>
+        <option value="0" {{ 'selected' if not u_ed.ativo }}>Desativado (não entra mais)</option>
+      </select>
+      {% if u_ed.ativo and vinc_editar %}<p class="dica sem-margem">Ao desativar, ficam sem responsável: {{ vinc_editar.empresas }} empresa(s),
+        {{ vinc_editar.tarefas }} tarefa(s) aberta(s) e {{ vinc_editar.revisoes }} revisão(ões). Reativar não devolve os vínculos.</p>{% endif %}</div>
+    {% endif %}
+    <div class="largo acoes">
+      <button class="botao" type="submit">{{ 'Salvar alterações' if u_ed else 'Criar e gerar senha temporária' }}</button>
+      {% if u_ed %}<a class="botao secundario" href="{{ url_for('senhas') }}">Cancelar</a>{% endif %}
+    </div>
+  </form>
+  {% if not u_ed %}<p class="dica">O sistema gera uma senha temporária para o novo colaborador; ele cria a própria senha no primeiro acesso.</p>{% endif %}
+</section>
+{% endblock %}

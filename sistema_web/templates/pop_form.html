@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar ' ~ p.codigo if p else 'Novo POP' }}{% endblock %}
+{% block conteudo %}
+{% set f = form or p or {} %}
+<div class="titulo-linha">
+  <h1>{{ 'Editar ' ~ p.codigo if p else 'Novo POP' }} <small>{{ 'versão atual ' ~ p.versao if p else '' }}</small></h1>
+  <a class="botao secundario pequeno" href="{{ url_for('pop_ver', pid=p.id) if p else url_for('pops_lista') }}">Cancelar</a>
+</div>
+<form method="post" action="{{ url_for('pop_salvar') }}" class="grade-form pop-form" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  {% if p %}<input type="hidden" name="id" value="{{ p.id }}">{% endif %}
+  <div><label for="codigo">Código</label><input type="text" id="codigo" name="codigo" maxlength="30" required value="{{ f.codigo or '' }}" placeholder="POP-CTB-001"></div>
+  <div class="largo"><label for="titulo">Título da rotina</label><input type="text" id="titulo" name="titulo" maxlength="150" required value="{{ f.titulo or '' }}"></div>
+  <div><label for="setor">Setor responsável</label><select id="setor" name="setor">{% for k, v in setores_p.items() %}<option value="{{ k }}" {{ 'selected' if f.setor == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="sistema">Sistema</label><select id="sistema" name="sistema">{% for k, v in sistemas_p.items() %}<option value="{{ k }}" {{ 'selected' if f.sistema == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="periodicidade">Periodicidade</label><select id="periodicidade" name="periodicidade">{% for k, v in periodos_p.items() %}<option value="{{ k }}" {{ 'selected' if (f.periodicidade or 'SOB_DEMANDA') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="situacao">Situação</label><select id="situacao" name="situacao">{% for k, v in situacoes_p.items() %}<option value="{{ k }}" {{ 'selected' if (f.situacao or 'RASCUNHO') == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div><label for="revisado_em">Revisado em</label><input type="date" id="revisado_em" name="revisado_em" value="{{ f.revisado_em or '' }}"></div>
+  <div><label for="proxima_revisao">Próxima revisão</label><input type="date" id="proxima_revisao" name="proxima_revisao" value="{{ f.proxima_revisao or '' }}"></div>
+  {% for k, rot, linhas, dica in [
+      ('objetivo', 'Objetivo', 3, 'Para que serve a tarefa.'),
+      ('prerequisitos', 'Antes de começar (pré-requisitos)', 4, 'Um item por linha: acessos, arquivos, documentos, prazos.'),
+      ('passos', 'Passo a passo', 14, 'Um passo por linha, na ordem. "## Título" abre uma seção; linha começando com "- " é detalhe do passo anterior. Use os caminhos de menu exatos (Menu > Submenu > Opção).'),
+      ('atencao', 'Pontos de atenção / o que evitar', 5, 'Erros comuns, um por linha.'),
+      ('conferencia', 'Conferência rápida', 5, 'O que conferir para dar por concluído, um por linha.'),
+      ('links', 'Vídeos, prints e materiais (links)', 3, 'Um por linha: Rótulo | https://... (caminho de rede aparece como texto para copiar).'),
+      ('fontes', 'Fontes', 3, 'Documento interno e/ou página oficial de onde o conteúdo veio.'),
+      ('etapas', 'Etapas da esteira ligadas ("Como fazer")', 2, 'Nome exato da etapa do fechamento, uma por linha.'),
+    ] %}
+  <div class="largo"><label for="{{ k }}">{{ rot }}</label><textarea id="{{ k }}" name="{{ k }}" rows="{{ linhas }}">{{ f[k] or '' }}</textarea><p class="dica sem-margem">{{ dica }}</p></div>
+  {% endfor %}
+  <div class="largo"><label for="telas">Telas do Sistema (atalho "Ajuda desta tela")</label><input type="text" id="telas" name="telas" value="{{ f.telas or '' }}" placeholder="ex.: nf_lote, nf_lotes"><p class="dica sem-margem">Nomes internos das telas, separados por vírgula.</p></div>
+  <div class="largo"><label for="palavras">Palavras-chave para a busca</label><input type="text" id="palavras" name="palavras" value="{{ f.palavras or '' }}"></div>
+  <div class="largo"><label for="motivo">Motivo da alteração (vai para o histórico de versões)</label><input type="text" id="motivo" name="motivo" maxlength="300"></div>
+  <div class="largo acoes"><button class="botao" type="submit">Salvar POP</button></div>
+</form>
+{% endblock %}

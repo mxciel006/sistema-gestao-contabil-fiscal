@@ -1,0 +1,10 @@
+{
+  "grupos_excluidos": [
+    "3.2.2.07",
+    "3.2.2.08"
+  ],
+  "prefixo_historico_despesa": "REFERENTE A",
+  "tolerancia_valor": "0.02",
+  "tolerancia_rodape": "0.01",
+  "bloquear_se_rodape_divergir": true
+}

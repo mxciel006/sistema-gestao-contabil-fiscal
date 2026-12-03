@@ -1,0 +1,92 @@
+{# Controle por banco na etapa "Importação de extrato" (03/12/2026). Sem script embutido (CSP). #}
+{% macro ocultos(t, e) -%}
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="tarefa" value="{{ t.id }}">
+<input type="hidden" name="etapa_id" value="{{ e.id }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+{%- endmacro %}
+
+{% macro form_novo(cnpj, t=None, e=None, sufixo='') %}
+<form method="post" action="{{ url_for('empresa_banco_salvar', cnpj=cnpj) }}" class="form-banco">
+  {% if t %}{{ ocultos(t, e) }}{% else %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
+  <label for="bn-nome{{ sufixo }}">Nome da conta (obrigatório)</label>
+  <input type="text" id="bn-nome{{ sufixo }}" name="nome" required minlength="2" maxlength="60" placeholder="ex.: Itaú CC 12345">
+  <div class="grade-banco">
+    <div><label for="bn-banco{{ sufixo }}">Banco</label><input type="text" id="bn-banco{{ sufixo }}" name="banco" maxlength="60" placeholder="opcional"></div>
+    <div><label for="bn-ag{{ sufixo }}">Agência/conta</label><input type="text" id="bn-ag{{ sufixo }}" name="agencia_conta" maxlength="40" placeholder="opcional"></div>
+    <div><label for="bn-cc{{ sufixo }}">Conta contábil</label><input type="text" id="bn-cc{{ sufixo }}" name="conta_contabil" maxlength="12" inputmode="numeric" placeholder="cód. reduzido"></div>
+  </div>
+  <button class="botao pequeno espaco-acima" type="submit">Incluir conta</button>
+</form>
+{% endmacro %}
+
+{% macro form_sugestoes(cnpj, sugs, t=None, e=None) %}
+<form method="post" action="{{ url_for('empresa_banco_salvar', cnpj=cnpj) }}" class="form-banco">
+  {% if t %}{{ ocultos(t, e) }}{% else %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
+  <p class="dica sem-margem">Contas de bancos do plano de contas ainda não cadastradas. Marque as que a empresa usa.</p>
+  <ul class="lista-sugestoes">{% for s in sugs %}
+    <li><label><input type="checkbox" name="sugestao" value="{{ s.codigo }}" {{ 'checked' if s.movimentos }}>
+      {{ s.descricao }} <span class="dica sem-margem">{{ s.classificacao }} · conta {{ s.codigo }}{% if s.movimentos is not none %} · {{ s.movimentos }} lançamento{{ 's' if s.movimentos != 1 }} em 12 meses{% endif %}</span></label></li>
+  {% endfor %}</ul>
+  <button class="botao secundario pequeno espaco-acima" type="submit">Incluir marcadas</button>
+</form>
+{% endmacro %}
+
+{% macro encerrar(cnpj, b, t=None, e=None) %}
+<details class="popover"><summary class="botao-icone-linha" title="Encerrar esta conta (sai das próximas conferências)" aria-label="Encerrar conta {{ b.nome }}">×</summary>
+  <div class="caixa-suspensa"><form method="post" action="{{ url_for('empresa_banco_situacao', cnpj=cnpj, bid=b.id) }}">
+    {% if t %}{{ ocultos(t, e) }}{% else %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endif %}
+    <input type="hidden" name="acao" value="ENCERRAR">
+    <label for="enc-{{ b.id }}-{{ e.id if e else 'f' }}">Encerrar {{ b.nome }}? Motivo (opcional)</label>
+    <input type="text" id="enc-{{ b.id }}-{{ e.id if e else 'f' }}" name="motivo" maxlength="300" placeholder="ex.: conta fechada em 11/2026">
+    <p class="dica sem-margem">Não apaga nada: some das próximas conferências e pode ser reativada na ficha.</p>
+    <button class="botao botao-perigo pequeno espaco-acima" type="submit">Encerrar conta</button>
+  </form></div>
+</details>
+{% endmacro %}
+
+{# lista de bancos dentro da etapa #}
+{% macro na_etapa(t, e, lb, pode_marcar, pode_cadastrar, sugs) %}
+<div class="bancos-etapa" id="bancos-{{ e.id }}">
+  <div class="bancos-topo"><strong>Bancos</strong>
+    {% if lb.total %}<span class="etq {{ 'pend-selo pend-LIBERADA' if not lb.pendentes else 'pend-selo pend-ABERTA' }}">{{ lb.feitos }} de {{ lb.total }} conferido{{ 's' if lb.total != 1 }}</span>{% endif %}
+    <span class="dica sem-margem">{{ 'cada banco: Importado ou Sem movimento; o último marcado conclui a etapa' if e.situacao == 'PENDENTE' else 'conferência registrada' }}</span></div>
+  {% if not lb.total %}
+    <p class="msg msg-aviso sem-margem">Nenhum banco cadastrado para esta empresa: a etapa pode ser concluída, mas sem o controle por banco.{% if pode_cadastrar %} Inclua as contas abaixo.{% endif %}</p>
+  {% endif %}
+  <ul class="bancos-lista">
+  {% for it in lb.itens %}{% set b, m = it.banco, it.marca %}
+    <li class="banco-item {{ 'banco-feito' if m else 'banco-pendente' }}">
+      <div class="banco-nome"><span class="banco-marca" aria-hidden="true">{{ '✓' if m else '○' }}</span> <strong>{{ b.nome }}</strong>
+        {% if b.banco or b.agencia_conta or b.conta_contabil %}<span class="dica sem-margem">{{ [b.banco, b.agencia_conta, ('conta ' ~ b.conta_contabil) if b.conta_contabil else None] | select | join(' · ') }}</span>{% endif %}
+        {% if not b.ativo %}<span class="etq pend-selo pend-CANCELADA">encerrada</span>{% endif %}
+        {% if m %}<div class="dica sem-margem"><span class="etq pend-selo {{ 'pend-LIBERADA' if m.situacao == 'IMPORTADO' else 'pend-CANCELADA' }}">{{ situacoes_b[m.situacao] }}</span> {{ m.por | pessoa }} · {{ m.em | data_br }}{% if m.obs %} · <em>{{ m.obs }}</em>{% endif %}</div>{% endif %}
+      </div>
+      {% if pode_marcar and e.situacao == 'PENDENTE' %}<div class="banco-acoes">
+        {% if m %}
+        <form method="post" action="{{ url_for('tarefa_banco', tid=t.id) }}">{{ ocultos(t, e) }}<input type="hidden" name="banco_id" value="{{ b.id }}">
+          <input type="hidden" name="acao" value="DESFAZER"><button class="botao-icone-linha" type="submit" title="Voltar para pendente" aria-label="Voltar {{ b.nome }} para pendente">↺</button></form>
+        {% else %}
+        <form method="post" action="{{ url_for('tarefa_banco', tid=t.id) }}">{{ ocultos(t, e) }}<input type="hidden" name="banco_id" value="{{ b.id }}">
+          <button class="botao pequeno" type="submit" name="acao" value="IMPORTADO">Importado</button>
+          <button class="botao secundario pequeno" type="submit" name="acao" value="SEM_MOVIMENTO">Sem movimento</button></form>
+        <details class="popover"><summary class="botao-icone-linha" title="Marcar com observação" aria-label="Marcar {{ b.nome }} com observação">✎</summary>
+          <div class="caixa-suspensa"><form method="post" action="{{ url_for('tarefa_banco', tid=t.id) }}">{{ ocultos(t, e) }}<input type="hidden" name="banco_id" value="{{ b.id }}">
+            <label for="obs-b{{ e.id }}-{{ b.id }}">Observação (opcional)</label>
+            <input type="text" id="obs-b{{ e.id }}-{{ b.id }}" name="obs" maxlength="300" placeholder="ex.: extrato até 28/11; falta o dia 30">
+            <div class="acoes espaco-acima"><button class="botao pequeno" type="submit" name="acao" value="IMPORTADO">Importado</button>
+              <button class="botao secundario pequeno" type="submit" name="acao" value="SEM_MOVIMENTO">Sem movimento</button></div></form></div>
+        </details>
+        {% endif %}
+        {% if pode_cadastrar and b.ativo %}{{ encerrar(t.empresa, b, t, e) }}{% endif %}
+      </div>{% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+  {% if pode_cadastrar and e.situacao == 'PENDENTE' %}<div class="bancos-cadastro">
+    {% if sugs %}<details class="popover"><summary class="botao secundario pequeno">Sugestões do plano ({{ sugs | length }})</summary>
+      <div class="caixa-suspensa">{{ form_sugestoes(t.empresa, sugs, t, e) }}</div></details>{% endif %}
+    <details class="popover"><summary class="botao secundario pequeno">+ Banco</summary>
+      <div class="caixa-suspensa">{{ form_novo(t.empresa, t, e, '-' ~ e.id) }}</div></details>
+    <a class="dica" href="{{ url_for('empresa_ficha', cnpj=t.empresa) }}#bancos">Contas na ficha da empresa</a>
+  </div>{% endif %}
+</div>
+{% endmacro %}

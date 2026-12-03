@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titulo %}Ajuda / POPs{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Ajuda / POPs <small>procedimentos passo a passo do Sistema e do ERP</small></h1>
+  {% if admin %}<a class="botao pequeno" href="{{ url_for('pop_novo') }}">+ Novo POP</a>{% endif %}
+</div>
+
+<form method="get" action="{{ url_for('pops_lista') }}" class="barra-ferramentas pops-filtros">
+  <input type="search" name="q" value="{{ filtros.q }}" placeholder="O que você precisa fazer? Ex.: importar NF, rescisão, DBE, lanctos" aria-label="Buscar" class="pops-busca">
+  {% if setores_vis | length > 1 %}
+  <select name="setor" aria-label="Setor"><option value="">Todos os setores</option>
+    {% for k in setores_vis %}<option value="{{ k }}" {{ 'selected' if filtros.setor == k }}>{{ setores_p[k] }}</option>{% endfor %}</select>
+  {% endif %}
+  <select name="sistema" aria-label="Sistema"><option value="">Todos os sistemas</option>
+    {% for k, v in sistemas_p.items() %}<option value="{{ k }}" {{ 'selected' if filtros.sistema == k }}>{{ v }}</option>{% endfor %}</select>
+  {% if admin %}<select name="situacao" aria-label="Situação"><option value="">Todas as situações</option>
+    {% for k, v in situacoes_p.items() %}<option value="{{ k }}" {{ 'selected' if filtros.situacao == k }}>{{ v }}</option>{% endfor %}</select>{% endif %}
+  <button class="botao pequeno" type="submit">Buscar</button>
+  {% if filtros.q or filtros.setor or filtros.sistema or filtros.situacao or filtros.tela %}<a class="botao secundario pequeno" href="{{ url_for('pops_lista') }}">Limpar</a>{% endif %}
+</form>
+{% if filtros.tela %}<p class="dica">Mostrando os POPs ligados à tela de onde você veio.</p>{% endif %}
+
+{% for setor, grupo in lista | groupby('setor') %}
+<section class="bloco">
+  <h2>{{ setores_p[setor] }} <small>{{ grupo | length }} procedimento(s)</small></h2>
+  <div class="pops-grade">
+  {% for p in grupo %}
+    <a class="pop-cartao" href="{{ url_for('pop_ver', pid=p.id) }}">
+      <span class="pop-codigo">{{ p.codigo }}</span>
+      <strong>{{ p.titulo }}</strong>
+      <span class="pop-etiquetas"><span class="etq pop-sis-{{ p.sistema }}">{{ sistemas_p[p.sistema] }}</span>
+        <span class="etq st-aberto">{{ periodos_p[p.periodicidade] }}</span>
+        {% if p.situacao != 'VIGENTE' %}<span class="etq pop-sit-{{ p.situacao }}">{{ situacoes_p[p.situacao] }}</span>{% endif %}</span>
+      {% if p.objetivo %}<span class="dica">{{ p.objetivo[:150] }}{{ '…' if p.objetivo | length > 150 }}</span>{% endif %}
+    </a>
+  {% endfor %}
+  </div>
+</section>
+{% else %}
+<div class="bloco"><p class="vazio">Nenhum procedimento encontrado{{ ' para essa busca' if filtros.q }}. Tente outras palavras ou fale com o coordenador do setor.</p></div>
+{% endfor %}
+<p class="dica">Rascunho = conteúdo reunido dos manuais internos e das páginas oficiais do ERP, ainda não revisado pelo Admin: confira a tela antes de seguir e avise se estiver diferente.</p>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_tarefas.html" import tabela_tarefas, status_tarefa with context %}
+{% block titulo %}Tarefas · {{ deps[dep].nome }}{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Tarefas · Dep. {{ deps[dep].nome }} <small>competência {{ comp_br(filtros.competencia) }}</small></h1>
+  <div class="acoes sem-margem">
+    <a class="botao {{ '' if filtros.visao == 'lista' else 'secundario' }} pequeno" href="{{ url_for('tarefas_setor', dep=dep, **dict(filtros, visao='lista')) }}">Lista</a>
+    <a class="botao {{ '' if filtros.visao == 'matriz' else 'secundario' }} pequeno" href="{{ url_for('tarefas_setor', dep=dep, **dict(filtros, visao='matriz')) }}">Matriz empresa × obrigação</a>
+  </div>
+</div>
+
+{% if ind and ind.total %}
+<div class="totais-linha espaco-baixo">
+  <span class="total-chip"><small>Concluídas</small><strong>{{ ind.concluidas }} / {{ ind.total }} ({{ ind.pct }}%)</strong></span>
+  <span class="total-chip"><small>Em revisão</small><strong>{{ ind.revisao }}</strong></span>
+  <span class="total-chip"><small>Atrasadas</small><strong class="{{ 'texto-erro' if ind.atrasadas }}">{{ ind.atrasadas }}</strong></span>
+  <span class="total-chip"><small>Devoluções</small><strong>{{ ind.devolucoes }}</strong></span>
+  <span class="total-chip"><small>Sem responsável</small><strong>{{ ind.sem_responsavel }}</strong></span>
+  {% if dep != 'FISCAL' %}<span class="total-chip"><small>Empresas aguardando Fiscal</small><strong>{{ ind.aguardando_fiscal }}</strong></span>{% endif %}
+</div>
+{% endif %}
+
+<div class="bloco bloco-compacto">
+  <form method="get" action="{{ url_for('tarefas_setor', dep=dep) }}" class="filtros">
+    <input type="hidden" name="visao" value="{{ filtros.visao }}">
+    <div><label for="competencia">Competência</label>
+      <select id="competencia" name="competencia">{% for c in comps %}<option value="{{ c }}" {{ 'selected' if filtros.competencia == c }}>{{ comp_br(c) }}</option>{% endfor %}</select></div>
+    <div><label for="busca">Empresa ou obrigação</label><input type="text" id="busca" name="busca" value="{{ filtros.busca }}"></div>
+    {% if not so_minhas %}<div><label for="responsavel">Responsável</label>
+      <select id="responsavel" name="responsavel"><option value="">Todos</option><option value="SEM" {{ 'selected' if filtros.responsavel == 'SEM' }}>Sem responsável</option>
+        {% for p in pessoas %}<option value="{{ p.id }}" {{ 'selected' if filtros.responsavel == p.id | string }}>{{ p.nome }}</option>{% endfor %}</select></div>{% endif %}
+    <div><label for="status">Status</label>
+      <select id="status" name="status"><option value="">Todos</option><option value="ABERTAS" {{ 'selected' if filtros.status == 'ABERTAS' }}>Abertas</option>
+        {% for k, v in status_t.items() %}<option value="{{ k }}" {{ 'selected' if filtros.status == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div><label for="situacao">Prazo</label>
+      <select id="situacao" name="situacao"><option value="">Todos</option>
+        <option value="ATRASADAS" {{ 'selected' if filtros.situacao == 'ATRASADAS' }}>Atrasadas</option>
+        <option value="SEMANA" {{ 'selected' if filtros.situacao == 'SEMANA' }}>Vencem em até 7 dias</option>
+        {% if dep != 'FISCAL' %}<option value="AGUARDANDO_FISCAL" {{ 'selected' if filtros.situacao == 'AGUARDANDO_FISCAL' }}>Aguardando Fiscal</option>{% endif %}</select></div>
+    <div class="acoes"><button class="botao pequeno" type="submit">Filtrar</button>
+      <a class="botao secundario pequeno" href="{{ url_for('tarefas_setor', dep=dep, visao=filtros.visao) }}">Limpar</a></div>
+  </form>
+</div>
+
+<div class="bloco">
+{% if matriz %}
+  <div class="tabela-rolagem quadro-log quadro-empresas" tabindex="0" aria-label="Matriz empresa por obrigação">
+  <table class="tabela-limpa tabela-matriz">
+    <thead><tr><th>Empresa</th><th>Responsável</th>{% for o in matriz.obrigacoes %}<th>{{ o }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for l in matriz.linhas %}
+      <tr><td><strong>{{ l.nome }}</strong>{% if l.codigo %} <span class="dica">{{ l.codigo }}</span>{% endif %}</td><td>{{ l.resp or '—' }}</td>
+        {% for o in matriz.obrigacoes %}{% set t = l.celulas.get(o) %}
+        <td class="celula-matriz">{% if t %}<a class="cel-st st-t-{{ 'ATRASADA' if t.atrasada else t.status }}" href="{{ url_for('tarefa_ver', tid=t.id, de=link_de()) }}"
+             title="{{ status_t[t.status] }}{{ ' · atrasada' if t.atrasada }}{{ ' · aguardando Fiscal' if t.aguardando_fiscal }} · {{ t.com_quem }}{{ ' · próxima: ' ~ t.proxima_etapa if t.proxima_etapa }}">{{ status_t[t.status] }}{% if t.etapas_total and t.status != 'CONCLUIDA' %} · {{ t.etapas_feitas }}/{{ t.etapas_total }}{% endif %}</a>{% else %}<span class="dica">—</span>{% endif %}</td>
+        {% endfor %}</tr>
+    {% else %}<tr><td colspan="{{ matriz.obrigacoes | length + 2 }}" class="vazio">Nenhuma tarefa nesta competência.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% else %}
+  {{ tabela_tarefas(lista, vazio='Nenhuma tarefa com esses filtros. As tarefas nascem das obrigações cadastradas pelos coordenadores.') }}
+{% endif %}
+  <p class="dica">{{ lista | length }} tarefa(s){{ ' das empresas sob sua responsabilidade' if so_minhas }}. Clique na tarefa para iniciar, enviar para revisão, revisar ou comentar.</p>
+</div>
+{% endblock %}

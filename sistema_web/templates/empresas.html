@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block titulo %}Empresas e Carteira{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Empresas e Carteira</h1>
+  <span class="dica">{{ total }} empresa(s) cadastrada(s)</span>
+</div>
+
+<div class="grade-resumo">
+  {% for r in resumo %}
+  <div class="cartao cartao-resumo cor-{{ deps[r.departamento].cor }}">
+    <div class="rotulo">Dep. {{ deps[r.departamento].nome }}</div>
+    <div class="numero">{{ r.com }}<small> / {{ r.total }}</small></div>
+    <div class="dica">empresas com responsável{% if r.sem %} · <a href="{{ url_for('empresas_lista', responsavel='SEM:' ~ r.departamento) }}">{{ r.sem }} sem responsável</a>{% endif %}</div>
+    {% if r.por_pessoa %}<div class="chips-pessoas">{% for p in r.por_pessoa %}<a class="chip" href="{{ url_for('empresas_lista', responsavel=p.id) }}">{{ p.nome }} · {{ p.n }}</a>{% endfor %}</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+{% set desat = filtros.situacao == 'DESATIVADAS' %}
+<nav class="abas" aria-label="Situação das empresas">
+  <a href="{{ url_for('empresas_lista') }}" class="{{ 'ativo' if not desat }}" {{ 'aria-current=page' if not desat }}>Ativas <span class="contador">{{ contagem.ATIVAS }}</span></a>
+  {% if ve_desativadas %}<a href="{{ url_for('empresas_lista', situacao='DESATIVADAS') }}" class="{{ 'ativo' if desat }}" {{ 'aria-current=page' if desat }}>Desativadas <span class="contador">{{ contagem.DESATIVADAS }}</span></a>{% endif %}
+</nav>
+{% if desat %}<p class="dica">Clientes encerrados: não aparecem nas telas de trabalho nem geram tarefas. Abra a empresa para consultar o histórico
+  (tarefas, carteira, sócios){{ ' e reativar' if admin }}.</p>{% endif %}
+
+<div class="bloco bloco-compacto">
+  <form method="get" action="{{ url_for('empresas_lista') }}" class="filtros">
+    <input type="hidden" name="situacao" value="{{ filtros.situacao }}">
+    <div><label for="busca">Buscar</label><input type="text" id="busca" name="busca" value="{{ filtros.busca }}" placeholder="Nome, apelido, CNPJ ou código"></div>
+    <div><label for="regime">Regime</label>
+      <select id="regime" name="regime"><option value="">Todos</option>
+        {% for k, v in regimes.items() %}<option value="{{ k }}" {{ 'selected' if filtros.regime == k }}>{{ v }}</option>{% endfor %}
+        <option value="SEM" {{ 'selected' if filtros.regime == 'SEM' }}>Não informado</option></select></div>
+    <div><label for="setor">Setor atende</label>
+      <select id="setor" name="setor"><option value="">Todos</option>
+        {% for k in setores %}<option value="{{ k }}" {{ 'selected' if filtros.setor == k }}>{{ deps[k].nome }}</option>{% endfor %}</select></div>
+    <div><label for="responsavel">Responsável</label>
+      <select id="responsavel" name="responsavel"><option value="">Todos</option>
+        {% for k in setores %}<option value="SEM:{{ k }}" {{ 'selected' if filtros.responsavel == 'SEM:' ~ k }}>Sem responsável no {{ deps[k].sigla }}</option>{% endfor %}
+        {% set vistos = [] %}
+        {% for k in setores %}{% for p in pessoas[k] if p.id not in vistos %}{% set _ = vistos.append(p.id) %}
+        <option value="{{ p.id }}" {{ 'selected' if filtros.responsavel == p.id | string }}>{{ p.nome }}</option>{% endfor %}{% endfor %}</select></div>
+    <div class="acoes"><button class="botao pequeno" type="submit">Filtrar</button>
+      <a class="botao secundario pequeno" href="{{ url_for('empresas_lista', situacao='DESATIVADAS' if desat else None) }}">Limpar</a></div>
+  </form>
+</div>
+
+<form method="post" action="{{ url_for('carteira_atribuir') }}" id="form-carteira">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="voltar" value="{{ request.full_path }}">
+  {% if coordena and not desat %}
+  <div class="barra-lote">
+    <strong>Atribuir às empresas marcadas:</strong>
+    <select name="departamento" aria-label="Setor" required>
+      {% for k in coordena %}<option value="{{ k }}">{{ deps[k].nome }}</option>{% endfor %}</select>
+    <select name="usuario_id" aria-label="Responsável">
+      <option value="">— remover responsável —</option>
+      {% set vistos2 = [] %}
+      {% for k in coordena %}{% for p in pessoas[k] if p.id not in vistos2 %}{% set _ = vistos2.append(p.id) %}
+      <option value="{{ p.id }}">{{ p.nome }}{{ ' (Admin)' if p.perfil == 'ADMIN' else ' · ' ~ deps[p.departamento].sigla }}</option>{% endfor %}{% endfor %}
+    </select>
+    <button class="botao pequeno" type="submit">Aplicar</button>
+    <span class="dica">Só muda empresas atendidas pelo setor escolhido. Cada troca fica no histórico da empresa.</span>
+  </div>
+  {% endif %}
+  <div class="bloco">
+    <div class="tabela-rolagem quadro-log quadro-empresas" tabindex="0" aria-label="Empresas">
+    <table class="tabela-limpa tabela-empresas">
+      <thead><tr>
+        {% if coordena and not desat %}<th class="col-marcar"><span class="sr">Marcar</span></th>{% endif %}
+        <th>Cód.</th><th>Empresa</th><th>CNPJ/CPF</th><th>Regime</th>
+        {% for k in setores %}<th>{{ deps[k].sigla }}</th>{% endfor %}
+        {% if desat %}<th>Desativada em</th>{% endif %}
+        {% if admin %}<th><span class="sr">Ações</span></th>{% endif %}
+      </tr></thead>
+      <tbody>
+      {% for e in lista %}
+        <tr class="{{ 'linha-inativa' if not e.ativa }}">
+          {% if coordena and not desat %}<td class="col-marcar"><input type="checkbox" name="empresas" value="{{ e.cnpj }}" aria-label="Marcar {{ e.apelido or e.nome }}"></td>{% endif %}
+          <td class="num">{{ e.codigo or '' }}</td>
+          <td><a href="{{ url_for('empresa_ficha', cnpj=e.cnpj, de=link_de()) }}"><strong>{{ e.apelido or e.nome }}</strong></a>
+            {% if e.filial %}<span class="etq">filial</span>{% endif %}
+            <div class="dica sem-margem">{{ e.nome }}</div></td>
+          <td class="sem-quebra hash">{{ doc_fmt(e.cnpj) }}</td>
+          <td>{% if e.regime %}<span class="etq etq-regime-{{ e.regime }}">{{ regimes.get(e.regime, e.regime).split(' (')[0] }}</span>{% else %}<span class="etq etq-conf-SEM">não informado</span>{% endif %}</td>
+          {% for k, (campo, _m) in setores.items() %}
+          <td>{% if not e[campo] %}<span class="dica">—</span>
+            {% elif e.responsaveis.get(k) %}{{ e.responsaveis[k].nome }}
+            {% else %}<span class="etq etq-conf-SEM">sem responsável</span>{% endif %}</td>
+          {% endfor %}
+          {% if desat %}<td class="sem-quebra">{{ e.desativada_em | data_br if e.desativada_em else '—' }}
+            {% if e.motivo_desativacao %}<div class="dica sem-margem">{{ e.motivo_desativacao }}</div>{% endif %}</td>{% endif %}
+          {% if admin %}<td>
+            <details class="popover popover-inline">
+              {% if desat %}<summary class="botao secundario pequeno">Reativar</summary>
+              <div class="caixa-suspensa"><p class="dica sem-margem">Reativar {{ e.apelido or e.nome }}? As tarefas arquivadas na desativação
+                voltam às listas.</p>
+                <button class="botao pequeno espaco-acima" type="submit" form="sit-{{ loop.index }}">Confirmar reativação</button></div>
+              {% else %}<summary class="botao secundario pequeno">Desativar</summary>
+              <div class="caixa-suspensa"><p class="dica sem-margem">Desativar {{ e.apelido or e.nome }}? Some das telas de trabalho e as
+                tarefas abertas são arquivadas. Nada é apagado.</p>
+                <label for="mot-{{ loop.index }}">Motivo (opcional)</label>
+                <input type="text" id="mot-{{ loop.index }}" name="motivo" maxlength="300" form="sit-{{ loop.index }}">
+                <button class="botao botao-perigo pequeno espaco-acima" type="submit" form="sit-{{ loop.index }}">Confirmar desativação</button></div>
+              {% endif %}
+            </details></td>{% endif %}
+        </tr>
+      {% else %}
+        <tr><td colspan="11" class="vazio">{{ ('Nenhuma empresa desativada.' if desat else 'Nenhuma empresa com esses filtros.') if total else 'Nenhuma empresa cadastrada. Importe o relatório de empresas do ERP abaixo.' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="dica">{{ lista | length }} empresa(s) na lista. "—" = o setor não atende a empresa (módulos do ERP; ajuste na ficha).</p>
+  </div>
+</form>
+{% if admin %}{# formulários de desativar/reativar fora do formulário da carteira (sem formulário aninhado) #}
+{% for e in lista %}<form method="post" id="sit-{{ loop.index }}" hidden
+  action="{{ url_for('empresa_reativar' if desat else 'empresa_desativar', cnpj=e.cnpj) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"></form>{% endfor %}
+{% endif %}
+
+{% if coordena and not desat %}
+<div class="grade-2">
+  <section class="bloco">
+    <h2>Transferir carteira</h2>
+    <p class="dica">Passa todas as empresas de uma pessoa para outra no setor (férias, desligamento).</p>
+    <form method="post" action="{{ url_for('carteira_transferir') }}" class="filtros">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div><label for="t-dep">Setor</label><select id="t-dep" name="departamento">{% for k in coordena %}<option value="{{ k }}">{{ deps[k].nome }}</option>{% endfor %}</select></div>
+      {% set vistos3 = [] %}
+      <div><label for="t-de">De</label><select id="t-de" name="de" required><option value="">—</option>
+        {% for k in coordena %}{% for p in pessoas[k] if p.id not in vistos3 %}{% set _ = vistos3.append(p.id) %}<option value="{{ p.id }}">{{ p.nome }}</option>{% endfor %}{% endfor %}</select></div>
+      {% set vistos4 = [] %}
+      <div><label for="t-para">Para</label><select id="t-para" name="para" required><option value="">—</option>
+        {% for k in coordena %}{% for p in pessoas[k] if p.id not in vistos4 %}{% set _ = vistos4.append(p.id) %}<option value="{{ p.id }}">{{ p.nome }}</option>{% endfor %}{% endfor %}</select></div>
+      <div class="acoes"><button class="botao pequeno" type="submit">Transferir</button></div>
+    </form>
+  </section>
+  {% if admin %}
+  <section class="bloco">
+    <h2>Importar empresas do ERP</h2>
+    <form method="post" action="{{ url_for('empresas_importar') }}" enctype="multipart/form-data" class="grade-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <div class="largo"><label for="i-geral">Cadastro de empresas (todas)</label><input class="campo-arquivo" type="file" id="i-geral" name="geral" accept=".xls,.xlsx"></div>
+      {% for k, v in regimes.items() %}
+      <div><label for="i-{{ k }}">{{ v.split(' (')[0] }}</label><input type="file" id="i-{{ k }}" name="regime_{{ k }}" accept=".xls,.xlsx"></div>
+      {% endfor %}
+      <div class="largo"><label for="i-dados">Empresas – dados cadastrais (UF e município)</label><input class="campo-arquivo" type="file" id="i-dados" name="dados" accept=".xls,.xlsx">
+        <p class="dica sem-margem">Relatório "Empresas" do ERP (dados cadastrais). Atualiza UF e município, que definem as obrigações estaduais e
+          municipais. Para empresas sem características fiscais, sugere "Contribuinte do ICMS" (com IE) e "EFD ICMS/IPI"
+          (ICMS no Presumido/Real); confira na ficha.</p></div>
+      <div class="largo acoes"><button class="botao pequeno" type="submit">Importar</button>
+        <span class="dica">Envie um ou mais relatórios. "Cadastro de empresas" (geral e/ou por regime) atualiza nome, código, módulos e
+          regime; quem não estiver no relatório não é desativado. Com empresa nova, envie também os dados cadastrais.</span></div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

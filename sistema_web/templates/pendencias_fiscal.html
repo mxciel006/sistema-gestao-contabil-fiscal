@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_pendencias_fiscal.html" import cartao with context %}
+{% block titulo %}Pendências Contábil × Fiscal{% endblock %}
+{% block conteudo %}
+<div class="titulo-linha">
+  <h1>Pendências Contábil × Fiscal <small>{{ {'ABERTAS': 'abertas', 'ENCERRADAS': 'encerradas', 'TODAS': 'todas'}[situacao] }}{% if comp %} · {{ comp_br(comp) }}{% endif %}</small></h1>
+</div>
+<p class="dica">O Contábil abre a pendência na etapa da tarefa da empresa, dizendo o que o Fiscal precisa fazer. O responsável
+  pela empresa na carteira do Fiscal libera ou recusa; sem responsável, qualquer pessoa do Fiscal responde.</p>
+
+<div class="cartoes cartoes-pend">
+  <a class="cartao cartao-link {{ 'cartao-zero' if not cont.total }}" href="{{ url_for('pendencias_fiscal_tela') }}"><div class="rotulo">Abertas</div><div class="numero">{{ cont.total }}</div></a>
+  {% if admin or usuario.departamento == 'FISCAL' %}<div class="cartao {{ 'cartao-zero' if not cont.para_mim }} {{ 'cartao-alerta' if cont.para_mim }}"><div class="rotulo">Para você responder</div><div class="numero">{{ cont.para_mim }}</div></div>{% endif %}
+  {% if admin or usuario.departamento == 'CONTABIL' %}<div class="cartao {{ 'cartao-zero' if not cont.minhas }}"><div class="rotulo">Pedidas por você ou nas suas tarefas</div><div class="numero">{{ cont.minhas }}</div></div>{% endif %}
+</div>
+
+<section class="bloco bloco-compacto">
+  <form method="get" class="filtros">
+    <div><label for="pf-situacao">Situação</label>
+      <select id="pf-situacao" name="situacao">{% for valor, nome in [('ABERTAS', 'Abertas'), ('ENCERRADAS', 'Encerradas'), ('TODAS', 'Todas')] %}<option value="{{ valor }}" {{ 'selected' if situacao == valor }}>{{ nome }}</option>{% endfor %}</select></div>
+    <div><label for="pf-comp">Competência</label>
+      <select id="pf-comp" name="competencia"><option value="">Todas</option>{% for c in comps %}<option value="{{ c }}" {{ 'selected' if comp == c }}>{{ comp_br(c) }}</option>{% endfor %}</select></div>
+    <div><label for="pf-busca">Empresa, etapa ou texto</label><input type="text" id="pf-busca" name="busca" value="{{ busca }}" maxlength="80"></div>
+    <div><button class="botao secundario" type="submit">Filtrar</button></div>
+  </form>
+</section>
+
+<section class="bloco" id="lista-pendencias">
+  {% for p in lista %}{{ cartao(p) }}{% else %}<p class="vazio">{{ 'Nenhuma pendência aberta para você agora.' if situacao == 'ABERTAS' and not busca and not comp else 'Nenhuma pendência encontrada com estes filtros.' }}</p>{% endfor %}
+</section>
+{% endblock %}

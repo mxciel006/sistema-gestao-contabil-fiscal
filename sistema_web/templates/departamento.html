@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "_tarefas.html" import tabela_tarefas with context %}
+{% from "_equipe.html" import quadro_equipe %}
+{% block titulo %}Dep. {{ dep.nome }}{% endblock %}
+{% block conteudo %}
+{% from "_pendencias_fiscal.html" import resumo with context %}
+<div class="titulo-dep cor-{{ dep.cor }}">
+  {{ icone(dep.icone, 'ic ic-dep') }}
+  <h1>Dep. {{ dep.nome }}</h1>
+</div>
+{% if esteira %}{% set i = esteira.ind %}
+<section class="bloco">
+  <div class="titulo-linha"><h2>{{ 'Minhas empresas' if esteira.so_minhas else 'Tarefas das empresas' }} <small>competência {{ esteira.comp_br }}</small></h2>
+    <a class="botao secundario pequeno" href="{{ url_for('tarefas_setor', dep=dep.codigo, competencia=esteira.comp) }}">Ver tarefas por empresa</a></div>
+  <div class="kpis">
+    <div class="kpi"><small>Concluídas</small><strong>{{ i.concluidas }} / {{ i.total }}</strong><p class="dica">{{ (i.pct ~ '%') if i.total else 'sem tarefas nesta competência' }}</p></div>
+    <div class="kpi"><small>Em revisão</small><strong>{{ i.revisao }}</strong></div>
+    <div class="kpi"><small>Atrasadas</small><strong class="{{ 'texto-erro' if i.atrasadas }}">{{ i.atrasadas }}</strong></div>
+    <div class="kpi"><small>Sem responsável</small><strong class="{{ 'texto-erro' if i.sem_responsavel }}">{{ i.sem_responsavel }}</strong>
+      {% if i.sem_responsavel and admin %}<p class="dica"><a href="{{ url_for('empresas_lista') }}">definir na carteira</a></p>{% endif %}</div>
+  </div>
+</section>
+{% endif %}
+
+{{ resumo(pend_painel, 'Pendências Contábil × Fiscal') }}
+
+{% if admin %}{{ quadro_equipe(equipe, admin=True) }}{% endif %}
+
+{% if esteira %}
+<section class="bloco">
+  <div class="titulo-linha"><h2>Rotinas das empresas <small>competência {{ esteira.comp_br }} ·
+      {{ esteira.lista | length }} {{ 'sob sua responsabilidade' if esteira.so_minhas else 'no setor' }}</small></h2>
+    <a class="botao secundario pequeno" href="{{ url_for('tarefas_setor', dep=dep.codigo, competencia=esteira.comp) }}">Abrir Tarefas por empresa</a></div>
+  <div class="quadro-log quadro-empresas" tabindex="0" aria-label="Rotinas das empresas">
+    {{ tabela_tarefas(esteira.lista, mostrar_resp=not esteira.so_minhas,
+                      vazio='Nenhuma empresa sob sua responsabilidade nesta competência.' if esteira.so_minhas else 'Nenhuma tarefa nesta competência.') }}
+  </div>
+  <p class="dica">Rotinas das empresas: as mesmas da aba Tarefas por empresa (uma por empresa e competência, com
+    etapas, prazo e revisão). {{ 'Você vê só as empresas que estão com você na carteira.' if esteira.so_minhas
+    else 'O Admin (e o coordenador do setor) vê todas as empresas; cada colaborador vê só as suas.' }}</p>
+</section>
+{% endif %}
+
+<section class="bloco" id="ferramentas">
+  <h2>Ferramentas e integrações do setor</h2>
+  <div class="grade-ganchos">
+    {% for ga in ganchos %}
+    <div class="gancho {{ 'gancho-inativo' if not ga.ativo }}">
+      <div class="gancho-topo">{{ icone('modulo' if ga.tipo == 'MODULO' else 'link') }}<strong>{{ ga.nome }}</strong>
+        <span class="etq">{{ 'Módulo interno' if ga.tipo == 'MODULO' else 'Link externo' }}</span></div>
+      {% if ga.descricao %}<p class="dica">{{ ga.descricao }}</p>{% endif %}
+      <div class="acoes">
+        {% if ga.ativo or admin %}
+          {% if ga.tipo == 'MODULO' and ga.destino in modulos %}
+          <a class="botao pequeno" href="{{ url_for(modulos[ga.destino][2]) }}">Abrir</a>
+          {% elif ga.tipo == 'LINK' %}
+          <a class="botao pequeno" href="{{ ga.destino }}" target="_blank" rel="noopener noreferrer">Abrir {{ icone('externo', 'ic mini') }}</a>
+          {% endif %}
+        {% endif %}
+        {% if admin %}
+        <form method="post" action="{{ url_for('gancho_alternar', gid=ga.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <button class="botao secundario pequeno" type="submit">{{ 'Desativar' if ga.ativo else 'Reativar' }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <p class="dica">Nenhuma ferramenta anexada a este departamento.</p>
+    {% endfor %}
+  </div>
+
+  {% if admin %}
+  {% set fg = form or {} %}
+  <details class="novo-gancho" id="novo-gancho" {{ 'open' if form and form.tipo }}>
+    <summary class="botao-gancho">{{ icone('mais', 'ic mini') }} Novo Gancho / Ferramenta</summary>
+    <form method="post" action="{{ url_for('gancho_salvar') }}" class="grade-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="departamento" value="{{ dep.codigo }}">
+      <div><label for="tipo">Tipo</label>
+        <select id="tipo" name="tipo">
+          <option value="LINK" {{ 'selected' if fg.tipo != 'MODULO' }}>Link externo (site ou sistema)</option>
+          {% if modulos_disp %}<option value="MODULO" {{ 'selected' if fg.tipo == 'MODULO' }}>Módulo interno</option>{% endif %}
+        </select></div>
+      <div><label for="nome-gancho">Nome</label>
+        <input type="text" id="nome-gancho" name="nome" maxlength="60" value="{{ fg.nome or '' }}" placeholder="Ex.: Importador de notas"></div>
+      <div class="largo"><label for="url">Endereço (para link externo)</label>
+        <input type="text" id="url" name="url" maxlength="500" value="{{ fg.url or '' }}" placeholder="https://..."></div>
+      {% if modulos_disp %}
+      <div><label for="modulo">Módulo interno</label>
+        <select id="modulo" name="modulo">
+          {% for c, m in modulos_disp.items() %}<option value="{{ c }}">{{ m[0] }}</option>{% endfor %}
+        </select></div>
+      {% endif %}
+      <div class="largo"><label for="descricao">Descrição (opcional)</label>
+        <input type="text" id="descricao" name="descricao" maxlength="200" value="{{ fg.descricao or '' }}"></div>
+      <div class="largo acoes"><button class="botao" type="submit">Adicionar ao Dep. {{ dep.nome }}</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
+
+{% endblock %}
