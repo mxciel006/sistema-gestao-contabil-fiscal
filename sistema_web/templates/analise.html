@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% block titulo %}Análise{% endblock %}
+{% block cabeca %}<link rel="stylesheet" href="{{ estatico('analise.css') }}">
+<script src="{{ estatico('vendor/chart.umd.min.js') }}" defer></script>
+<script src="{{ estatico('analise.js') }}" defer></script>{% endblock %}
+{% block conteudo %}
+{# Aba Análise (04/12/2026, pedido do usuário; só Admin). Base própria (tabelas analise_*), dashboard por
+   /analise/dados (JSON), gráficos Chart.js (static/vendor, MIT) desenhados em canvas: compatível com a CSP. #}
+<div class="vg an" id="analise"
+     data-url-dados="{{ url_for('analise_dados') }}" data-url-mov="{{ url_for('analise_movimentos') }}"
+     data-url-contas="{{ url_for('analise_contas') }}" data-url-importar="{{ url_for('analise_importar') }}"
+     data-url-natureza="{{ url_for('analise_natureza') }}" data-limite-mb="{{ limite_mb }}"
+     data-naturezas="{{ naturezas | tojson | forceescape }}" data-campos="{{ campos_mapa | tojson | forceescape }}">
+<input type="hidden" id="an-csrf" value="{{ csrf_token() }}">
+
+<div class="an-cab-impressao" aria-hidden="true">
+  <span data-impressao-data></span>
+  <span class="an-cab-marca"><span>Análise contábil</span><img src="{{ estatico('sgcf_logo_impressao.png') }}" alt="Sistema"></span>
+</div>
+
+<header class="vg-cab">
+  <div>
+    <h1>Análise</h1>
+    <p class="vg-sub">Importe os arquivos da empresa e confira indicadores, movimentos e divergências.</p>
+  </div>
+  <div class="an-acoes">
+    <a class="botao secundario" href="#importar">{{ icone('envio', 'ic mini') }} Importar arquivos</a>
+    <button type="button" class="botao" data-imprimir>{{ icone('calc-printer', 'ic mini') }} Imprimir / PDF</button>
+  </div>
+</header>
+
+{% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}
+<div class="msg msg-{{ cat }}">{{ m }}</div>{% endfor %}{% endwith %}
+<noscript><div class="msg msg-erro">Os gráficos e a importação funcionam no navegador: habilite o JavaScript.</div></noscript>
+
+{# ------------------------------------------------------------------ importação #}
+<section class="vg-bloco an-importar" id="importar" aria-labelledby="an-imp-t">
+  <div class="vg-bloco-cab"><h2 id="an-imp-t">Importar arquivos <small>Balancete, Razão, Lançamentos e extratos bancários</small></h2></div>
+  <form id="an-form-importar" class="an-imp-form" aria-describedby="an-importar-nota">
+    <label class="an-campo"><span class="an-rot">Empresa</span>
+      <select name="empresa" required aria-label="Empresa dos arquivos">
+        <option value="">Escolha a empresa…</option>
+        {% for e in ativas %}<option value="{{ e.cnpj }}">{{ e.apelido or e.nome }} · {{ e.cnpj | cnpj }}</option>{% endfor %}
+      </select></label>
+    <label class="an-soltar" data-soltar>
+      <input type="file" name="arquivos" multiple accept=".xls,.xlsx,.xlsm,.ods,.csv,.txt,.ofx" data-arquivos>
+      <span class="an-soltar-txt">{{ icone('envio') }} <strong>Arraste os arquivos aqui</strong> ou clique para escolher<br>
+        <small>Vários de uma vez · até {{ limite_mb }} MB no total · o tipo é reconhecido pelo conteúdo</small></span>
+    </label>
+    <div class="an-selecao" data-selecao hidden><strong>Arquivos selecionados</strong><ul data-selecao-lista></ul></div>
+    <div class="an-imp-botoes"><button type="submit" class="botao">Enviar e importar</button>
+      <span class="an-imp-total" data-total role="status" aria-live="polite"></span></div>
+  </form>
+  <div class="an-progresso" data-progresso hidden aria-label="Resultado da importação">
+    <div class="an-progresso-cab"><span data-progresso-txt role="status" aria-live="polite"></span><progress max="1" value="0" aria-label="Progresso dos arquivos" data-progresso-barra></progress></div>
+    <ol class="an-arquivos" data-lista-arquivos></ol>
+  </div>
+  <p class="an-nota" id="an-importar-nota">Reenviar o mesmo período não duplica: o que já existe fica mantido e o que mudou é atualizado. O CNPJ do
+    cabeçalho do ERP precisa ser o da empresa escolhida. Extrato OFX e planilha não trazem CNPJ e ficam na empresa escolhida.</p>
+</section>
+
+
+{% if com_dados %}
+{# ------------------------------------------------------------------ filtros (uma linha, acima dos gráficos) #}
+<form class="an-filtros" id="an-filtros" method="get" action="{{ url_for('analise_tela') }}">
+  <details class="an-multi" id="an-empresas">
+    <summary><span class="an-rot">Empresas</span> <span data-resumo-empresas>Todas</span></summary>
+    <div class="an-multi-lista">
+      {% for e in com_dados %}<label><input type="checkbox" name="empresa" value="{{ e.cnpj }}"> {{ e.apelido or e.nome }}</label>{% endfor %}
+    </div>
+  </details>
+  <label class="an-campo"><span class="an-rot">De</span>
+    <select name="de">{% for c in competencias %}<option value="{{ c }}" {{ 'selected' if loop.first }}>{{ c[5:] }}/{{ c[:4] }}</option>{% endfor %}</select></label>
+  <label class="an-campo"><span class="an-rot">Até</span>
+    <select name="ate">{% for c in competencias %}<option value="{{ c }}" {{ 'selected' if loop.last }}>{{ c[5:] }}/{{ c[:4] }}</option>{% endfor %}</select></label>
+  <details class="an-multi" id="an-fontes">
+    <summary><span class="an-rot">Tipo de arquivo</span> <span data-resumo-fontes>Todos</span></summary>
+    <div class="an-multi-lista">
+      {% for k, nome in fontes.items() %}<label><input type="checkbox" name="fonte" value="{{ k }}"> {{ nome }}</label>{% endfor %}
+    </div>
+  </details>
+  <label class="an-campo an-campo-conta"><span class="an-rot">Conta</span>
+    <select name="conta" disabled aria-describedby="an-conta-ajuda" title="Escolha uma única empresa: cada empresa tem o seu plano de contas">
+      <option value="">Todas</option></select></label>
+  <div class="an-filtros-botoes">
+    <button type="submit" class="botao">Atualizar</button>
+    <a class="botao secundario" href="{{ url_for('analise_tela') }}" data-limpar>Limpar</a>
+  </div>
+</form>
+<p class="an-conta-ajuda" id="an-conta-ajuda">Selecione uma única empresa para filtrar por conta ou ajustar a natureza das contas.</p>
+<p class="an-painel-status" data-painel-status role="status" aria-live="polite"></p>
+<p class="an-filtros-resumo" id="an-resumo" aria-live="polite"></p>
+
+{# ------------------------------------------------------------------ indicadores #}
+<div class="vg-bento an-bento" id="an-painel" aria-busy="true">
+  <div class="vg-bloco vg-kpi an-kpi"><span class="vg-kpi-rot">Receitas</span><span class="vg-num vg-kpi-n" data-kpi="receitas">—</span>
+    <span class="vg-kpi-dica" data-kpi-dica="receitas"></span></div>
+  <div class="vg-bloco vg-kpi an-kpi"><span class="vg-kpi-rot">Custos e despesas</span><span class="vg-num vg-kpi-n" data-kpi="custos_despesas">—</span>
+    <span class="vg-kpi-dica" data-kpi-dica="custos_despesas"></span></div>
+  <div class="vg-bloco vg-kpi an-kpi"><span class="vg-kpi-rot">Resultado</span><span class="vg-num vg-kpi-n" data-kpi="resultado">—</span>
+    <span class="vg-kpi-dica" data-kpi-dica="resultado"></span></div>
+  <div class="vg-bloco vg-kpi an-kpi"><span class="vg-kpi-rot">Saldo do Disponível</span><span class="vg-num vg-kpi-n" data-kpi="saldo_disponivel">—</span>
+    <span class="vg-kpi-dica" data-kpi-dica="saldo_disponivel"></span></div>
+  <div class="vg-bloco vg-kpi an-kpi"><span class="vg-kpi-rot">Entradas (extrato)</span><span class="vg-num vg-kpi-n" data-kpi="entradas">—</span>
+    <span class="vg-kpi-dica" data-kpi-dica="entradas"></span></div>
+  <div class="vg-bloco vg-kpi an-kpi"><span class="vg-kpi-rot">Saídas (extrato)</span><span class="vg-num vg-kpi-n" data-kpi="saidas">—</span>
+    <span class="vg-kpi-dica" data-kpi-dica="saidas"></span></div>
+  <div class="vg-bloco vg-kpi an-kpi"><span class="vg-kpi-rot">Lançamentos</span><span class="vg-num vg-kpi-n" data-kpi="lancamentos">—</span>
+    <span class="vg-kpi-dica" data-kpi-dica="lancamentos"></span></div>
+  <a class="vg-bloco vg-kpi an-kpi" href="#an-alertas" data-kpi-alerta><span class="vg-kpi-rot">Alertas</span><span class="vg-num vg-kpi-n" data-kpi="alertas">—</span>
+    <span class="vg-kpi-dica" data-kpi-dica="alertas"></span></a>
+
+  {# ---------------------------------------------------------------- gráficos #}
+  {% macro png(id, titulo) -%}
+    <button type="button" class="botao secundario an-png" data-png="{{ id }}" aria-label="Baixar {{ titulo }} em PNG" disabled>Baixar PNG</button>
+  {%- endmacro %}
+  {% macro valores_grafico(id, titulo) -%}
+    <details class="an-tabela" open>
+      <summary>Valores do gráfico</summary>
+      <div class="an-tabela-valores" data-tabela="{{ id }}" tabindex="0" role="region" aria-label="Valores: {{ titulo }}"></div>
+    </details>
+  {%- endmacro %}
+  <section class="vg-bloco an-g7" aria-labelledby="an-g-evol">
+    <div class="vg-bloco-cab"><h2 id="an-g-evol">Evolução mensal <small>receitas, custos e despesas e resultado</small></h2>{{ png("g-evolucao", "Evolução mensal") }}</div>
+    <div class="an-evolucao-periodo" data-evolucao-periodo hidden>
+      <label>De <select data-evolucao-de aria-label="Zoom da evolução: mês inicial"></select></label>
+      <label>Até <select data-evolucao-ate aria-label="Zoom da evolução: mês final"></select></label>
+      <button type="button" class="botao secundario" data-evolucao-restaurar>Período completo</button>
+    </div>
+    <div class="an-grafico"><canvas id="g-evolucao" role="img" aria-label="Gráfico da evolução mensal"></canvas></div>
+    {{ valores_grafico("evolucao", "Evolução mensal") }}
+  </section>
+  <section class="vg-bloco an-g5 an-alertas" id="an-alertas" aria-labelledby="an-g-alertas">
+    <div class="vg-bloco-cab"><h2 id="an-g-alertas">Alertas <small>divergências entre as fontes</small></h2></div>
+    <div data-alertas><p class="vg-vazio">Carregando…</p></div>
+  </section>
+  <section class="vg-bloco an-g6" aria-labelledby="an-g-caixa">
+    <div class="vg-bloco-cab"><h2 id="an-g-caixa">Entradas x saídas</h2>
+      <div class="an-grafico-acoes"><div class="an-seg" role="group" aria-label="Fonte de entradas e saídas">
+        <button type="button" data-caixa="extrato" aria-pressed="true">Extrato</button>
+        <button type="button" data-caixa="razao" aria-pressed="false">Razão (Disponível)</button></div>{{ png("g-caixa", "Entradas e saídas") }}</div></div>
+    <div class="an-grafico"><canvas id="g-caixa" role="img" aria-label="Gráfico de entradas e saídas por mês"></canvas></div>
+    {{ valores_grafico("caixa", "Entradas e saídas") }}
+  </section>
+  <section class="vg-bloco an-g6" aria-labelledby="an-g-comp">
+    <div class="vg-bloco-cab"><h2 id="an-g-comp">Composição por grupo de contas</h2>
+      <div class="an-grafico-acoes"><div class="an-seg" role="group" aria-label="Natureza">
+        <button type="button" data-comp="DESPESA" aria-pressed="true">Despesas</button>
+        <button type="button" data-comp="CUSTO" aria-pressed="false">Custos</button>
+        <button type="button" data-comp="RECEITA" aria-pressed="false">Receitas</button></div>
+        <div class="an-seg" role="group" aria-label="Unidade da composição">
+          <button type="button" data-comp-unidade="valor" aria-pressed="true" aria-label="Mostrar em reais">R$</button>
+          <button type="button" data-comp-unidade="percentual" aria-pressed="false" aria-label="Mostrar participação percentual">%</button>
+        </div>{{ png("g-composicao", "Composição por grupo") }}</div></div>
+    <div class="an-grafico"><canvas id="g-composicao" role="img" aria-label="Gráfico da composição por grupo de contas"></canvas></div>
+    {{ valores_grafico("composicao", "Composição por grupo de contas") }}
+  </section>
+  <section class="vg-bloco an-g12" aria-labelledby="an-g-top">
+    <div class="vg-bloco-cab"><h2 id="an-g-top">Contas com mais movimento <small>débitos + créditos no período</small></h2>{{ png("g-top", "Contas com mais movimento") }}</div>
+    <div class="an-grafico an-grafico-alto"><canvas id="g-top" role="img" aria-label="Gráfico das contas com mais movimento"></canvas></div>
+    {{ valores_grafico("top", "Contas com mais movimento") }}
+  </section>
+
+  {# ---------------------------------------------------------------- movimentação #}
+  <section class="vg-bloco an-g12 an-mov" aria-labelledby="an-g-mov">
+    <div class="vg-bloco-cab"><h2 id="an-g-mov">Movimentação</h2>
+      <div class="an-mov-ctl">
+        <div class="an-seg" role="group" aria-label="Tabela">
+          <button type="button" data-mov="lancamentos" aria-pressed="true">Lançamentos</button>
+          <button type="button" data-mov="extrato" aria-pressed="false">Extrato</button></div>
+        <input type="search" class="an-busca" placeholder="Buscar no histórico" aria-label="Buscar no histórico" data-mov-busca>
+      </div></div>
+    <div class="tabela-rolagem" data-mov-tabela></div>
+    <div class="an-paginas" data-mov-paginas></div>
+  </section>
+</div>
+{% else %}
+<div class="vg-bloco an-vazio"><h2>Nenhum dado importado ainda</h2>
+  <p class="vg-vazio">Comece escolhendo a empresa e enviando o Balancete na área acima. Depois, importe o Razão e os extratos para comparar as fontes.</p></div>
+{% endif %}
+
+{# ------------------------------------------------------------------ contas bancárias #}
+<section class="vg-bloco an-secao" id="bancos" aria-labelledby="an-bancos-t">
+  <div class="vg-bloco-cab"><h2 id="an-bancos-t">Contas bancárias dos extratos <small>ligue à conta contábil para comparar com o Razão</small></h2></div>
+  {% if bancos %}
+  <div class="tabela-rolagem"><table class="tabela">
+    <thead><tr><th>Empresa</th><th>Conta</th><th class="num">Transações</th><th>Conta contábil (código reduzido)</th></tr></thead>
+    <tbody>{% for b in bancos %}<tr>
+      <td>{{ b.empresa_nome }}</td><td>{{ b.apelido }}</td><td class="num">{{ b.transacoes }}</td>
+      <td><form method="post" action="{{ url_for('analise_banco') }}" class="an-linha-form">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="banco" value="{{ b.id }}">
+        <input type="text" inputmode="numeric" name="conta_contabil" value="{{ b.conta_contabil or '' }}" size="8" aria-label="Conta contábil de {{ b.apelido }}">
+        <button type="submit" class="botao secundario">Salvar</button></form></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="vg-vazio">As contas aparecem aqui ao importar o primeiro extrato.</p>{% endif %}
+</section>
+
+{# ------------------------------------------------------------------ natureza das contas (uma empresa) #}
+<section class="vg-bloco an-secao" id="naturezas" aria-labelledby="an-nat-t" hidden>
+  <div class="vg-bloco-cab"><h2 id="an-nat-t">Natureza das contas <small data-nat-empresa></small></h2>
+    <input type="search" class="an-busca" placeholder="Buscar conta" aria-label="Buscar conta" data-nat-busca></div>
+  <p class="an-nota">A natureza vem do grupo do plano (Ativo, Passivo, Receita, Custo, Despesa). Corrija quando o plano da empresa
+    usar outro nome; a correção vale nas próximas importações. <span data-nat-msg aria-live="polite"></span></p>
+  <div class="tabela-rolagem" data-nat-tabela></div>
+</section>
+
+{# ------------------------------------------------------------------ histórico de importações #}
+<section class="vg-bloco an-secao" id="importacoes" aria-labelledby="an-hist-t">
+  <div class="vg-bloco-cab"><h2 id="an-hist-t">Importações <small>últimas 50</small></h2></div>
+  {% if importacoes %}
+  <div class="tabela-rolagem"><table class="tabela">
+    <thead><tr><th>Quando</th><th>Empresa</th><th>Arquivo</th><th>Tipo</th><th>Período</th>
+      <th class="num">Novos</th><th class="num">Atualiz.</th><th class="num">Mantidos</th><th>Por</th><th></th></tr></thead>
+    <tbody>{% for i in importacoes %}<tr class="{{ 'an-desfeita' if i.desfeita_em }}">
+      <td>{{ i.em[8:10] }}/{{ i.em[5:7]}}/{{ i.em[:4] }} {{ i.em[11:16] }}</td><td>{{ i.empresa_nome }}</td>
+      <td>{{ i.arquivo }}{% if i.conta_nome %}<br><small>{{ i.conta_nome }}</small>{% endif %}
+        {% for a in i.avisos %}<br><small class="an-aviso">{{ a }}</small>{% endfor %}</td>
+      <td>{{ i.tipo_rotulo }}</td>
+      <td>{% if i.periodo_ini %}{{ i.periodo_ini[8:] }}/{{ i.periodo_ini[5:7] }}/{{ i.periodo_ini[:4] }} a {{ i.periodo_fim[8:] }}/{{ i.periodo_fim[5:7] }}/{{ i.periodo_fim[:4] }}{% endif %}</td>
+      <td class="num">{{ i.novos }}</td><td class="num">{{ i.atualizados }}</td><td class="num">{{ i.mantidos }}</td><td>{{ i.por }}</td>
+      <td>{% if i.desfeita_em %}<small>Desfeita em {{ i.desfeita_em[8:10] }}/{{ i.desfeita_em[5:7] }} por {{ i.desfeita_por }}: {{ i.motivo_desfazer }}</small>
+        {% else %}<details class="an-desfazer"><summary>Desfazer</summary>
+          <form method="post" action="{{ url_for('analise_desfazer', iid=i.id) }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <p>Remove os {{ i.novos }} registro(s) que entraram por esta importação. O que ela apenas atualizou não volta ao valor anterior.</p>
+            <label>Motivo <input type="text" name="motivo" required minlength="5" maxlength="300"></label>
+            <button type="submit" class="botao">Confirmar e desfazer</button></form></details>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="vg-vazio">Nenhuma importação ainda.</p>{% endif %}
+</section>
+</div>
+{% endblock %}

@@ -7,7 +7,8 @@ Uso:
 Cria: usuários (Admin, coordenadores e colaboradores dos 3 setores), 8 empresas fictícias com regime, UF e setores
 atendidos, sócios, contas bancárias, carteira (responsável por setor), esteira do Contábil, obrigações e Fechamento
 Fiscal, feriados nacionais, tarefas da competência em trabalho (algumas etapas já concluídas), POPs de exemplo e a
-base de conhecimento da empresa de demonstração (copiada de exemplos/base_demo).
+base de conhecimento da empresa de demonstração (copiada de exemplos/base_demo) e, na aba Análise, 12 meses de
+Balancete, Razão e extrato OFX fictícios de 2 empresas (gerados por exemplos/analise_demo.py).
 
 Todos os CNPJs/CPFs são inventados (dígitos verificadores válidos só para passar nas validações). Qualquer semelhança
 com pessoas ou empresas reais é coincidência.
@@ -25,7 +26,7 @@ RAIZ = Path(__file__).resolve().parent
 sys.path.insert(0, str(RAIZ))
 
 from sistema_web import servidor  # noqa: E402,F401  (carrega o .env, se existir)
-from sistema_web import (bancos_extrato, carteira, chat, cofre, db, etapas, fiscal_carga, gestao,  # noqa: E402
+from sistema_web import (bancos_extrato, carteira, cofre, db, etapas, fiscal_carga, gestao,  # noqa: E402
                          lucros, perfil_fiscal, pops_carga, tarefas)
 
 QUEM = "Carga de demonstração"
@@ -135,6 +136,27 @@ def _progresso(con, ids: dict, hoje: dt.date) -> int:
     return feitas
 
 
+def _analise(caminho: Path) -> int:
+    """Gera Balancete, Razão e extrato OFX fictícios (exemplos/analise_demo.py) e importa na aba Análise."""
+    sys.path.insert(0, str(RAIZ / "exemplos"))
+    import analise_demo  # noqa: E402
+    from sistema_web import analise, analise_leitores
+    con = db.conectar(caminho)
+    try:
+        arquivos = analise_demo.gerar()
+        for cnpj, nome, conteudo in arquivos:
+            con.execute("BEGIN IMMEDIATE")
+            analise.importar(con, cnpj, nome, conteudo, analise_leitores.ler(nome, conteudo), QUEM)
+            con.execute("COMMIT")
+        con.execute("BEGIN IMMEDIATE")
+        for b in analise.contas_bancarias(con):     # liga a conta do OFX à conta contábil BANCO DEMO C/C
+            analise.ligar_conta_contabil(con, b["id"], analise_demo.BANCO)
+        con.execute("COMMIT")
+        return len(arquivos)
+    finally:
+        con.close()
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Banco de demonstração com dados fictícios")
     ap.add_argument("--dados", default=os.environ.get("SGCF_DADOS") or str(RAIZ / "dados_sistema"))
@@ -169,7 +191,6 @@ def main(argv=None) -> int:
             lucros.salvar_socio(con, emp, {"nome": nome, "documento": doc, "participacao": pct}, QUEM)
         for emp, nome, banco, ag in BANCOS:
             bancos_extrato.salvar(con, emp, {"nome": nome, "banco": banco, "agencia_conta": ag}, QUEM)
-        chat.garantir_canais(con)
         con.execute("COMMIT")
         for dep, mapa in CARTEIRA.items():
             for cnpj, login in mapa.items():
@@ -188,10 +209,12 @@ def main(argv=None) -> int:
     finally:
         con.close()
     p = pops_carga.carregar(caminho, base)
+    n_analise = _analise(caminho)
 
     print("Banco de demonstração criado em", caminho)
     print(f"  {len(USUARIOS)} usuários · {len(EMPRESAS)} empresas · {len(SOCIOS)} sócios · {len(BANCOS)} contas bancárias")
     print(f"  tarefas criadas: {r['criadas'] + g['criadas']} · etapas já concluídas: {feitas} · POPs: {p['novos']}")
+    print(f"  aba Análise: {n_analise} arquivos fictícios importados (cópias em exemplos/analise_demo/)")
     print(f"  logins: {', '.join(u[0] for u in USUARIOS)}  (senha: a informada em --senha / SGCF_DEMO_SENHA)")
     return 0
 

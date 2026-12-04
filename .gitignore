@@ -53,3 +53,6 @@ htmlcov/
 !exemplos/**
 !modelo/*.xlsx
 !requirements*.txt
+
+# arquivos fictícios da aba Análise: gerados pelo seed_demo.py (datas relativas ao dia em que roda)
+exemplos/analise_demo/
