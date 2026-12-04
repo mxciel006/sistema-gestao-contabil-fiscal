@@ -45,12 +45,13 @@ DESPESAS = "DESPESAS"
 OBRIGACAO = "OBRIGACAO"
 SENHA_VISUALIZADA = "SENHA_VISUALIZADA"
 CHAT_SUPERVISAO = "CHAT_SUPERVISAO"
+ANALISE = "ANALISE"            # aba Análise (04/12/2026): importações, desfazer, natureza, banco
 ROTULOS = {
     LOGIN_OK: "Entrou", LOGIN_FALHA: "Senha incorreta", LOGIN_BLOQUEADO: "Bloqueado", LOGOUT: "Saiu",
     SESSAO_EXPIRADA: "Sessão expirada", SENHA_DEFINIDA: "Senha definida", SENHA_ALTERADA: "Senha alterada",
     SENHA_REDEFINIDA: "Senha redefinida", ACESSOU_ABA: "Acessou aba", ACESSO_NEGADO: "Acesso negado",
     ROTINA: "Rotina", GANCHO: "Ferramenta", USUARIO: "Usuário", SENHA_VISUALIZADA: "Senha consultada", CHAT_SUPERVISAO: "Supervisão do chat",
-    "EMPRESA": "Empresas/carteira", "OBRIGACAO": "Obrigação", "TAREFA": "Tarefa", "DESPESAS": "Conciliação de Despesas",
+    "EMPRESA": "Empresas/carteira", "OBRIGACAO": "Obrigação", "TAREFA": "Tarefa", "DESPESAS": "Conciliação de Despesas", ANALISE: "Análise",
 }
 EVENTOS = tuple(ROTULOS)
 EVENTOS_CRITICOS = (LOGIN_BLOQUEADO, ACESSO_NEGADO, SENHA_REDEFINIDA)

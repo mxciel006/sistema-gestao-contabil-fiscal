@@ -311,8 +311,9 @@ def notificacoes(con: sqlite3.Connection, usuario: sqlite3.Row, agora: dt.dateti
             itens.append({"tipo": "evento", "chave": f"falhas:{falhas['ultimo']}",
                           "texto": f"{falhas['n']} tentativa(s) de login com senha incorreta em 24 h"})
     from . import tarefas  # import tardio (tarefas depende de carteira)
-    from . import pendencias_fiscal
-    itens = pendencias_fiscal.notificacoes(con, usuario, agora) + tarefas.notificacoes(con, usuario, agora) + itens
+    from . import pendencias_fiscal, retificacoes
+    itens = (retificacoes.notificacoes(con, usuario, agora) + pendencias_fiscal.notificacoes(con, usuario, agora)
+             + tarefas.notificacoes(con, usuario, agora) + itens)
     lidas = {r["chave"] for r in con.execute("SELECT chave FROM notificacoes_lidas WHERE usuario_id = ?",
                                              (usuario["id"],))}
     for item in itens:

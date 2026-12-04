@@ -76,9 +76,10 @@ def test_chave_so_para_admin_e_registrada(tmp_path):
 LIVRES_COM_CHECAGEM = {
     "tarefa_aguardar_fiscal", "pendencia_responder", "pendencia_cancelar", "pendencias_fiscal_tela",
     "tarefa_banco", "empresa_banco_salvar", "empresa_banco_situacao",
+    "tarefa_retificacao", "retificacao_ciencia", "retificacao_cancelar", "lucros_importacao", "lucros_descartar",
     "confronto_previa", "confronto_executar", "confronto_excel", "confronto_word", "danfe_analisar", "danfe_baixar",
     "agenda_concluir", "agenda_tela", "ajuda", "ajuda_pdf", "calculos", "calculos_excel", "carteira_atribuir", "carteira_transferir",
-    "chat_anexo", "chat_busca", "chat_conversa_api", "chat_direta", "chat_enviar", "chat_lida", "chat_lista_api",
+    "chat_anexo", "chat_busca", "chat_grupo_foto", "chat_conversa_api", "chat_direta", "chat_enviar", "chat_lida", "chat_lista_api",
     "chat_mensagem_acao", "chat_novidades", "chat_tela", "comprovante_baixar", "comprovante_enviar",
     "comprovante_remover", "empresa_ficha", "empresa_obrigacao_ajuste", "empresa_perfil_fiscal",
     "empresa_razao", "empresas_lista", "lucros_contas_salvar", "lucros_dados", "lucros_exportar", "lucros_lanctos",

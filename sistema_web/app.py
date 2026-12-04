@@ -26,7 +26,7 @@ from decimal import Decimal
 from flask import (Flask, Response, abort, flash, g, redirect, render_template, request, send_file, session, url_for)
 
 from despesas_auto import VERSAO, leitores, util
-from . import bancos_extrato, participantes_nfe, pendencias_fiscal
+from . import analise, analise_leitores, bancos_extrato, participantes_nfe, pendencias_fiscal, retificacoes, trabalhos
 from . import (auth, backup, calc_excel, confronto_nfe, confronto_nfe_word, carteira, danfe_lote, chat, historico_mva, cofre, conferencia, db, depara, despesas_dados, etapas, execucoes, gestao,
                guia_erp, icones, lucros, nf_servicos, pops, presenca,
                agenda, comprovantes, fiscal_carga, fotos, perfil_fiscal, tarefas, tutorial, versao_codigo)
@@ -42,8 +42,11 @@ ENDPOINTS_ADMIN = {"acessos", "acessos_csv", "senhas", "usuario_salvar", "senha_
                    "tarefas_gerar", "tarefas_inicio", "feriado_salvar", "feriado_excluir",
                    "fazer_backup", "gancho_salvar", "gancho_alternar",
                    "usuario_excluir", "usuario_restaurar", "pop_novo", "pop_editar", "pop_salvar", "pop_versao",
-                   "chat_grupo_salvar", "chat_grupo_ver", "portal_salvar", "usuario_foto", "testar_restauro",
-                   "baixar_chave"}
+                   "chat_grupo_salvar", "chat_grupo_ver", "chat_grupo_foto_salvar", "portal_salvar", "usuario_foto", "testar_restauro",
+                   "baixar_chave",
+                   # aba Análise (04/12/2026, decisão do usuário: por enquanto só o Admin)
+                   "analise_tela", "analise_importar", "analise_dados", "analise_movimentos", "analise_contas",
+                   "analise_natureza", "analise_banco", "analise_desfazer"}
 # atalho do Portal na barra superior (26/11/2026, decisão da diretoria: só um link, sem integração)
 PORTAL_PADRAO = "https://example.com/"
 # polling (presença e chat): não conta como atividade, a sessão expira por inatividade como antes
@@ -76,7 +79,8 @@ log = logging.getLogger("sistema_web")
 def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = None,
               relogio: Optional[Callable[[], dt.datetime]] = None, resolver_maquina: bool = True,
               inatividade_min: int = 60, duracao_max_h: int = 10, modelo: Optional[Path] = None,
-              sincrono: bool = False, destino_backup: Optional[Path] = None) -> Flask:
+              sincrono: bool = False, destino_backup: Optional[Path] = None,
+              trabalhos_processos: Optional[int] = None) -> Flask:
     pasta_dados = Path(pasta_dados or PASTA_APP / "dados_sistema")
     pasta_base = Path(pasta_base or PASTA_APP / "base")
     modelo = Path(modelo or Path(getattr(sys, "_MEIPASS", PASTA_APP)) / "modelo" / "Despesas9_modelo.xlsx")
@@ -86,7 +90,11 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
     execs.recuperar_interrompidas()
     nf_servicos.limpar_temporarios(pasta_dados / "tmp_razao")   # sobras de um envio interrompido (queda de energia)
     leitor_nf = nf_servicos.Leitor(caminho_db, pasta_dados / "nf", pasta_base)   # PDF/OCR em segundo plano
-    app_extra = {"leitor_nf": leitor_nf}
+    # DANFE, Word/Excel do Confronto e Excel dos Cálculos em processo separado (03/12/2026, teste de carga: no
+    # processo do servidor eles deixavam todas as telas lentas). O servidor (servidor.py) pede 2 processos; sem
+    # informar (testes, scripts) rodam no próprio processo, como antes.
+    trab = trabalhos.Trabalhos(trabalhos_processos or 0)
+    app_extra = {"leitor_nf": leitor_nf, "trabalhos": trab}
     if not sincrono:
         leitor_nf.iniciar()
     cofre_senhas = cofre.Cofre(pasta_dados / "chave_senhas.key")  # chave fora do banco (não vai para o backup)
@@ -108,6 +116,11 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
         PERMANENT_SESSION_LIFETIME=dt.timedelta(hours=duracao_max_h),
+        # Cookie só é reenviado quando a sessão muda (03/12/2026, teste de carga): com o padrão do Flask, toda
+        # resposta reenviava o cookie, e uma consulta automática (presença/chat) que começou antes de um POST
+        # devolvia o cookie antigo e apagava o aviso "flash" do POST. A inatividade continua controlada:
+        # session["ultimo"] muda em toda requisição que não é consulta automática (o cookie vai junto).
+        SESSION_REFRESH_EACH_REQUEST=False,
         MAX_CONTENT_LENGTH=200 * 1024 * 1024,
         CAMINHO_DB=caminho_db,
         PASTA_DADOS=pasta_dados,
@@ -612,7 +625,9 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
         # quadro "Equipe" só para o Admin (30/11/2026, pedido do usuário); colaborador nem recebe a lista
         equipe = presenca.equipe(g.con, pres, agora(), pres.online(agora()) | {g.usuario["id"]}, admin=True)             if eh_admin() else []
         pend = pendencias_fiscal.listar(g.con, g.usuario) if codigo in ("FISCAL", "CONTABIL") else []
+        retif = retificacoes.abertas_visiveis(g.con, g.usuario) if codigo in ("FISCAL", "CONTABIL") else []
         return render_template("departamento.html", equipe=equipe, dep=dep, esteira=esteira, pend_painel=pend,
+                               **_contexto_retif(retif),
                                status_t=tarefas.STATUS, comp_br=tarefas.comp_br,
                                ganchos=gestao.ganchos(g.con, codigo, so_ativos=not eh_admin(), admin=eh_admin()),
                                modulos_disp=gestao.modulos_disponiveis(g.con, codigo) if eh_admin() else {},
@@ -739,6 +754,8 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
                                if pode_departamento("FISCAL") or pode_departamento("CONTABIL") else [],
                                pode_responder_p=lambda p: pendencias_fiscal.pode_responder(p, g.usuario),
                                pode_cancelar_p=lambda p: pendencias_fiscal.pode_cancelar(p, g.usuario),
+                               **_contexto_retif(retificacoes.da_empresa(g.con, cnpj, so_abertas=False)),
+                               lucros_lotes=lucros.lotes(g.con, cnpj) if pode_departamento("CONTABIL") else [],
                                matriz=g.con.execute("SELECT cnpj, nome FROM empresas WHERE cnpj LIKE ? AND cnpj <> ? "
                                                     "ORDER BY cnpj", (carteira.doc_real(cnpj)[:8] + "%", cnpj)).fetchall()
                                if len(carteira.doc_real(cnpj)) == 14 else [])
@@ -776,7 +793,7 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
     pasta_chat = pasta_dados / "chat"
     con0 = db.conectar(caminho_db)
     try:
-        chat.garantir_canais(con0)
+        chat.remover_canais(con0)      # canais retirados em 04/12/2026 (pedido do usuário)
     finally:
         con0.close()
 
@@ -788,6 +805,11 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
 
     def erro_json(msg: str, status: int = 400):
         return {"erro": msg}, status
+
+    def url_foto_grupo(gid: int) -> Optional[str]:
+        """URL da foto do grupo com a versão (mtime) para o navegador não usar a antiga."""
+        f = chat.foto_grupo(pasta_chat, gid)
+        return f"/chat/grupo/{gid}/foto?v={int(f.stat().st_mtime)}" if f else None
 
     @app.get("/chat")
     def chat_tela():
@@ -802,7 +824,11 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
                    for p in g.con.execute("SELECT id, nome, departamento, perfil FROM usuarios WHERE ativo = 1 AND "
                                           "excluido_em IS NULL AND id <> ? ORDER BY nome COLLATE NOCASE",
                                           (g.usuario["id"],))]
-        return {"conversas": chat.lista(g.con, g.usuario, on, supervisao=sup), "pessoas": pessoas}
+        conversas = chat.lista(g.con, g.usuario, on, supervisao=sup)
+        for c in conversas:
+            if c["tipo"] == "GRUPO":
+                c["foto"] = url_foto_grupo(c["id"])
+        return {"conversas": conversas, "pessoas": pessoas}
 
     @app.get("/chat/api/c/<int:cid>")
     def chat_conversa_api(cid: int):
@@ -823,7 +849,10 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
         on = app.extensions["presenca"].online(agora())
         info = {"id": c["id"], "tipo": c["tipo"], "nome": c["nome"] or "", "acesso": nivel,
                 "pode_escrever": chat.pode_escrever(g.con, g.usuario, c),
-                "membros": [{"id": m["id"], "nome": m["nome"], "online": m["id"] in on} for m in chat.membros(g.con, c)]}
+                "membros": [{"id": m["id"], "nome": m["nome"], "setor": chat._dep(m), "online": m["id"] in on}
+                            for m in chat.membros(g.con, c)]}
+        if c["tipo"] == "GRUPO":
+            info["foto"] = url_foto_grupo(c["id"])
         if c["tipo"] == "DIRETA":
             outros = [m for m in info["membros"] if m["id"] != g.usuario["id"]]
             info["nome"] = outros[0]["nome"] if nivel == "MEMBRO" and outros else \
@@ -886,6 +915,39 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
             return erro_json(str(exc))
         registrar(auth.USUARIO, detalhe=f"Salvou o grupo do chat nº {gid} ({request.form.get('nome', '').strip()})")
         return {"id": gid}
+
+    @app.get("/chat/grupo/<int:gid>/foto")
+    def chat_grupo_foto(gid: int):
+        """Foto do grupo: membros e Admin (mesma regra de acesso da conversa)."""
+        c = conv_ou_404(gid)
+        if c["tipo"] != "GRUPO" or not chat.acesso(g.con, g.usuario, c):
+            abort(404)
+        f = chat.foto_grupo(pasta_chat, gid)
+        if f is None:
+            abort(404)
+        resp = send_file(f, max_age=0)
+        resp.headers["Cache-Control"] = "private, max-age=31536000" if request.args.get("v") else "private, no-cache"
+        return resp
+
+    @app.post("/chat/api/grupo/<int:gid>/foto")
+    def chat_grupo_foto_salvar(gid: int):
+        """Envia/troca (arquivo 'foto') ou remove (remover=1) a foto do grupo. Só o Admin (ENDPOINTS_ADMIN)."""
+        c = conv_ou_404(gid)
+        arq = request.files.get("foto")
+        remover = request.form.get("remover") == "1"
+        try:
+            if remover:
+                chat.salvar_foto_grupo(g.con, g.usuario, gid, "", None, pasta_chat)
+            else:
+                if arq is None or not arq.filename:
+                    raise chat.ErroChat("Escolha uma imagem.")
+                conteudo = arq.read(chat.FOTO_LIMITE + 1)
+                chat.salvar_foto_grupo(g.con, g.usuario, gid, arq.filename, conteudo, pasta_chat)
+        except chat.ErroChat as exc:
+            return erro_json(str(exc))
+        registrar(auth.USUARIO, detalhe=f"{'Removeu' if remover else 'Trocou'} a foto do grupo do chat nº {gid} "
+                                        f"({c['nome'] or ''})")
+        return {"ok": True, "foto": url_foto_grupo(gid)}
 
     @app.get("/chat/api/novidades")
     def chat_novidades():
@@ -1281,10 +1343,50 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
     def lucros_ver(did: int):
         d = distribuicao_ou_404(did)
         _csv, fora = lucros.gerar_reinf(d)
+        e = carteira.empresa(g.con, d["empresa"])
         return render_template("lucros_resultado.html", d=d, linhas=lucros.lancamentos(d), fora=fora,
+                               eventos_l=lucros.eventos(g.con, did), acoes_ev=lucros.ACOES_EV,
+                               situacoes_l=lucros.SITUACOES_LOTE, pode_marcar=bool(e and e["ativa"]),
+                               volta=de_seguro(request.args.get("de")),
                                reinf_comp=lucros.competencia_reinf(dt.date.fromisoformat(d["data_pagamento"])),
                                reais=lucros.reais, comp_br=lucros.comp_br,
                                descr=lambda c: lucros.descricao_conta(g.con, d["empresa"], c) if c else "")
+
+    @app.post("/contabil/lucros/<int:did>/importacao")
+    def lucros_importacao(did: int):
+        """Registro de 'importado no ERP' (04/12/2026): lanctos.txt na Contabilidade, CSV da Reinf no Escrita."""
+        d = distribuicao_ou_404(did)
+        e = carteira.empresa(g.con, d["empresa"])
+        if not e or not e["ativa"]:
+            negar(f"distribuição de lucros {did} de empresa desativada")
+        acao = request.form.get("acao", "")
+        try:
+            msg = _transacao(lambda: lucros.marcar_importacao(g.con, did, acao, g.usuario["nome"], agora())
+                             + lucros.concluir_etapa_se_pronto(g.con, d["empresa"], d["competencia"], g.usuario,
+                                                               agora()))
+        except lucros.ErroLucros as exc:
+            flash("; ".join(exc.erros), "erro")
+        else:
+            registrar(auth.EMPRESA, detalhe=f"Distribuição de lucros nº {did} de "
+                                            f"{carteira.formata_documento(d['empresa'])}: {msg}")
+            flash(msg, "sucesso")
+        return redirect(de_seguro(request.form.get("volta")) or url_for("lucros_ver", did=did))
+
+    @app.post("/contabil/lucros/<int:did>/descartar")
+    def lucros_descartar(did: int):
+        d = distribuicao_ou_404(did)
+        e = carteira.empresa(g.con, d["empresa"])
+        if not e or not e["ativa"]:
+            negar(f"distribuição de lucros {did} de empresa desativada")
+        try:
+            _transacao(lambda: lucros.descartar(g.con, did, request.form.get("motivo", ""), g.usuario["nome"], agora()))
+        except lucros.ErroLucros as exc:
+            flash("; ".join(exc.erros), "erro")
+        else:
+            registrar(auth.EMPRESA, detalhe=f"Descartou a distribuição de lucros nº {did} de "
+                                            f"{carteira.formata_documento(d['empresa'])}")
+            flash("Lote descartado (fica no histórico).", "sucesso")
+        return redirect(url_for("lucros_ver", did=did))
 
     @app.get("/contabil/lucros/<int:did>/lanctos.txt")
     def lucros_lanctos(did: int):
@@ -1565,6 +1667,8 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
             campos[k] = request.form.get(k, "")
         campos["condicional"] = request.form.get("condicional") == "1"
         campos["a_confirmar"] = request.form.get("a_confirmar") == "1"
+        if dep == "FISCAL":   # alerta de retificação (04/12/2026)
+            campos["retificacao"] = request.form.get("retificacao", "")
         texto_etapas = request.form.get("etapas", "")
         try:
             lista_etapas = etapas.ler_texto(texto_etapas)
@@ -1669,7 +1773,8 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
                                filtros=FILTROS_MINHAS, pode_etapas=etapas.pode_mexer,
                                pend_minhas=[p for p in pendencias_fiscal.listar(g.con, g.usuario)
                                             if pendencias_fiscal.pode_responder(p, g.usuario)
-                                            or g.usuario["id"] in (p["solicitante_id"], p["tarefa_resp_id"])])
+                                            or g.usuario["id"] in (p["solicitante_id"], p["tarefa_resp_id"])],
+                               **_contexto_retif(retificacoes.abertas_visiveis(g.con, g.usuario)))
 
     @app.get("/<setor>/calculos")
     def calculos(setor: str):
@@ -1687,7 +1792,9 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
         feriados_nacionais = {r["data"]: r["descricao"] for r in g.con.execute(
             "SELECT data, descricao FROM feriados WHERE uf = '' AND municipio = '' ORDER BY data")} if dep == "DP" else {}
         return render_template("calculos.html", abas=abas, setor=setor, dep=dep, empresas_lucros=empresas_lucros,
-                               empresa_lucros=request.args.get("empresa", ""), feriados_nacionais=feriados_nacionais,
+                               empresa_lucros=request.args.get("empresa", ""),
+                               comp_lucros=request.args.get("comp", "") if re.fullmatch(r"\d{4}-\d{2}",
+                                                                                         request.args.get("comp", "")) else "", feriados_nacionais=feriados_nacionais,
                                dep_nome={d["codigo"]: d for d in gestao.departamentos(g.con)}[dep]["nome"],
                                danfe_limites={"notas": danfe_lote.MAX_NOTAS, "itens": danfe_lote.MAX_ITENS},
                                abas_visiveis=[k for k, _ in abas], aba=aba if aba in dict(abas) else abas[0][0])
@@ -1702,7 +1809,7 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
             negar(f"Exportar cálculo do setor {dep}")
         try:
             dados = json.loads(request.form.get("dados") or "{}")
-            conteudo = calc_excel.gerar(dados)
+            conteudo = trab.executar(calc_excel.gerar, dados)
         except (ValueError, TypeError) as exc:
             msg = str(exc) if isinstance(exc, calc_excel.ErroExportacao) else "Dados inválidos. Recarregue a página."
             return {"erros": [msg]}, 400
@@ -1766,7 +1873,7 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
     def confronto_excel():
         try:
             resultado = processar_confronto()  # recalcula a partir dos arquivos, não aceita resultados do navegador
-            conteudo = confronto_nfe.excel(resultado)
+            conteudo = trab.executar(confronto_nfe.excel, resultado)
         except (ValueError, TypeError, UnicodeError) as exc:
             msg = str(exc) if isinstance(exc, confronto_nfe.ErroConfronto) else "Configuração inválida."
             return {"erros": [msg]}, 400
@@ -1781,7 +1888,7 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
         except (ValueError, TypeError, UnicodeError) as exc:
             msg = str(exc) if isinstance(exc, confronto_nfe.ErroConfronto) else "Configuração inválida."
             return {"erros": [msg]}, 400
-        conteudo, nome = confronto_nfe_word.gerar(resultado)
+        conteudo, nome = trab.executar(confronto_nfe_word.gerar, resultado)
         resposta = send_file(conteudo, as_attachment=True, download_name=nome,
                              mimetype=confronto_nfe_word.MIMETYPE)
         resposta.cache_control.no_store = True
@@ -1810,7 +1917,7 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
         if formato not in {"zip", "pdf"}:
             abort(404)
         try:
-            conteudo, nome, tipo, falhas = danfe_lote.gerar(danfe_enviados(), formato)
+            conteudo, nome, tipo, falhas = danfe_lote.gerar(danfe_enviados(), formato, executar=trab.executar)
         except danfe_lote.ErroDanfe as exc:
             return {"erros": [str(exc)]}, 400
         resposta = send_file(io.BytesIO(conteudo), as_attachment=True, download_name=nome, mimetype=tipo)
@@ -1886,7 +1993,9 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
                                liberadoras=tarefas.liberadoras(g.con, t) if t["exibir_dependencia_fiscal"] else [],
                                etapas_l=etapas.da_tarefa(g.con, t),
                                pode_etapas=bool(t["empresa_ativa"]) and etapas.pode_mexer(t, g.usuario),
-                               pops_etapa=pops.por_etapa(g.con, g.usuario), norm=util.norm_txt,
+                               pops_etapa=pops.por_etapa(g.con, g.usuario, incluir_rascunhos=True),
+                               pops_rascunhos={r['id'] for r in g.con.execute("SELECT id FROM pops WHERE situacao = 'RASCUNHO'")},
+                               norm=util.norm_txt,
                                situacoes_e=etapas.SITUACOES, setores_e=etapas.SETORES_AGUARDA,
                                deps={d["codigo"]: d for d in gestao.departamentos(g.con)}, status_t=tarefas.STATUS,
                                comp_br=tarefas.comp_br, doc=carteira.formata_documento(t["empresa"]),
@@ -1900,7 +2009,23 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
                                pode_cancelar_p=lambda p: pendencias_fiscal.pode_cancelar(p, g.usuario),
                                pode_responder_p=lambda p: pendencias_fiscal.pode_responder(p, g.usuario),
                                pend_eventos=lambda pid: pendencias_fiscal.eventos(g.con, pid),
-                               **_contexto_bancos(t))
+                               **_contexto_bancos(t), **_contexto_retif(retificacoes.da_empresa(g.con, t["empresa"])),
+                               retif_etapa=retificacoes.ultima_por_etapa(g.con, tid) if t["departamento"] == "FISCAL"
+                               else {},
+                               pode_sinalizar=retificacoes.pode_sinalizar(g.con, t, g.usuario),
+                               comps_retif=retificacoes.competencias(t["competencia"]),
+                               lucros_e=lucros.lotes(g.con, t["empresa"], t["competencia"])
+                               if t["departamento"] == "CONTABIL" else [],
+                               lucros_faltam=lucros.pendencias_importacao(g.con, t["empresa"], t["competencia"])
+                               if t["departamento"] == "CONTABIL" else [],
+                               pode_lucros_e=bool(t["empresa_ativa"]) and pode_departamento("CONTABIL"))
+
+    def _contexto_retif(lista) -> dict:
+        """Alerta de retificação do Fiscal (04/12/2026): lista + permissões para os templates."""
+        return {"retif_l": lista, "tributos_r": retificacoes.TRIBUTOS, "reais_r": retificacoes.reais,
+                "pode_ciencia_r": lambda r: retificacoes.pode_ciencia(r, g.usuario),
+                "pode_cancelar_r": lambda r: retificacoes.pode_cancelar(r, g.usuario),
+                "retif_eventos": lambda rid: retificacoes.eventos(g.con, rid), "acoes_ev_r": retificacoes.ACOES_EV}
 
     def _contexto_bancos(t) -> dict:
         """Controle por banco (03/12/2026): lista de cada etapa marcada [Bancos] e sugestões do plano."""
@@ -1953,6 +2078,151 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
             quem = "minhas"
         periodo = request.values.get("periodo") if request.values.get("periodo") in agenda.PERIODOS else "7"
         return deps_ok, dep, todas, quem, periodo
+
+    # ---------------------------------------------------------------- Análise (04/12/2026, só Admin: ENDPOINTS_ADMIN)
+    LIMITE_ANALISE = 30 * 1024 * 1024     # decisão do usuário: 30 MB por envio
+
+    def filtros_analise() -> dict:
+        a = request.args
+        return analise.normalizar_filtros(g.con, {"empresas": a.getlist("empresa"), "de": a.get("de", ""),
+                                                  "ate": a.get("ate", ""), "fontes": a.getlist("fonte"),
+                                                  "conta": a.get("conta", "")})
+
+    @app.get("/analise")
+    def analise_tela():
+        registrar_aba("Análise")
+        return render_template("analise.html", ativas=carteira.empresas(g.con),
+                               com_dados=analise.empresas_com_dados(g.con), competencias=analise.competencias(g.con),
+                               fontes=analise.FONTES, naturezas=analise.NATUREZAS,
+                               importacoes=analise.importacoes(g.con), bancos=analise.contas_bancarias(g.con),
+                               campos_mapa=analise_leitores.CAMPOS_MAPA, limite_mb=LIMITE_ANALISE // (1024 * 1024))
+
+    @app.post("/analise/importar")
+    def analise_importar():
+        """Um arquivo por requisição (a tela envia em sequência e mostra o progresso)."""
+        empresa = request.form.get("empresa", "")
+        e = carteira.empresa(g.con, empresa)
+        if e is None or not e["ativa"]:
+            return {"status": "erro", "erro": "Escolha uma empresa ativa."}, 400
+        arq = request.files.get("arquivo")
+        if not arq or not arq.filename:
+            return {"status": "erro", "erro": "Nenhum arquivo enviado."}, 400
+        conteudo = arq.read(LIMITE_ANALISE + 1)
+        if len(conteudo) > LIMITE_ANALISE:
+            return {"status": "erro", "erro": f"Arquivo acima de {LIMITE_ANALISE // (1024 * 1024)} MB."}, 400
+        nome = Path(arq.filename).name[:200]
+        try:
+            mapa = json.loads(request.form.get("mapa") or "null")
+        except ValueError:
+            mapa = None
+        try:
+            lt = analise_leitores.ler(nome, conteudo, mapa if isinstance(mapa, dict) else None)
+            if lt.tipo == "PRECISA_MAPEAR":
+                salvo = analise.mapa_salvo(g.con, lt.previa.get("assinatura", ""))
+                if salvo:
+                    try:
+                        lt = analise_leitores.ler(nome, conteudo, salvo)
+                        lt.avisos.append("Mapeamento de colunas lembrado de uma importação anterior.")
+                    except analise_leitores.ErroAnalise:
+                        pass
+            if lt.tipo == "PRECISA_MAPEAR":
+                return {"status": "mapear", "previa": lt.previa}
+            apelido = request.form.get("conta", "").strip()
+            if analise.precisa_conta(lt) and not apelido:
+                return {"status": "conta", "contas": [b["apelido"] for b in analise.contas_bancarias(g.con, [empresa])],
+                        "tipo_rotulo": analise_leitores.TIPOS[lt.tipo], "transacoes": len(lt.extrato)}
+            g.con.execute("BEGIN IMMEDIATE")
+            try:
+                r = analise.importar(g.con, empresa, nome, conteudo, lt, g.usuario["nome"], agora(), apelido)
+                if isinstance(mapa, dict) and mapa.get("assinatura"):
+                    analise.salvar_mapa(g.con, str(mapa["assinatura"])[:2000],
+                                        {k: mapa[k] for k in ("tipo", "cabecalho_linha", "colunas") if k in mapa},
+                                        g.usuario["nome"], agora())
+                g.con.execute("COMMIT")
+            except Exception:
+                g.con.execute("ROLLBACK")
+                raise
+        except analise_leitores.ErroAnalise as exc:
+            return {"status": "erro", "erro": str(exc)}, 400
+        registrar(auth.ANALISE, detalhe=f"Importou {nome} ({r['tipo_rotulo']}) em {carteira.formata_documento(empresa)}: "
+                                        f"{r['novos']} novo(s), {r['atualizados']} atualizado(s), {r['mantidos']} mantido(s)")
+        return {"status": "ok", **r}
+
+    @app.get("/analise/dados")
+    def analise_dados():
+        return analise.dados(g.con, filtros_analise())
+
+    @app.get("/analise/movimentos")
+    def analise_movimentos():
+        tipo = "extrato" if request.args.get("tipo") == "extrato" else "lancamentos"
+        try:
+            pagina = int(request.args.get("pagina", "1"))
+        except ValueError:
+            pagina = 1
+        return analise.movimentos(g.con, filtros_analise(), tipo, pagina, busca=request.args.get("busca", "").strip()[:80])
+
+    @app.get("/analise/contas")
+    def analise_contas():
+        empresa = request.args.get("empresa", "")
+        return {"contas": analise.contas_para_filtro(g.con, empresa)}
+
+    @app.post("/analise/natureza")
+    def analise_natureza():
+        empresa = request.form.get("empresa", "")
+        try:
+            codigo = int(request.form.get("codigo", ""))
+            g.con.execute("BEGIN IMMEDIATE")
+            try:
+                analise.corrigir_natureza(g.con, empresa, codigo, request.form.get("natureza", ""), g.usuario["nome"],
+                                          agora())
+                g.con.execute("COMMIT")
+            except Exception:
+                g.con.execute("ROLLBACK")
+                raise
+        except (ValueError, analise_leitores.ErroAnalise) as exc:
+            return {"status": "erro", "erro": str(exc) if isinstance(exc, analise_leitores.ErroAnalise)
+                    else "Conta inválida."}, 400
+        nat = request.form.get("natureza", "")
+        registrar(auth.ANALISE, detalhe=f"Natureza da conta {codigo} de {carteira.formata_documento(empresa)}: "
+                                        + (analise.NATUREZAS[nat] if nat else "volta à automática"))
+        return {"status": "ok"}
+
+    @app.post("/analise/banco")
+    def analise_banco():
+        try:
+            banco_id = int(request.form.get("banco", ""))
+            cod = request.form.get("conta_contabil", "").strip()
+            codigo = int(cod) if cod else None
+            b = analise.ligar_conta_contabil(g.con, banco_id, codigo)
+        except ValueError as exc:
+            msg = str(exc) if isinstance(exc, analise_leitores.ErroAnalise) else "Informe o código reduzido da conta."
+            flash(msg, "erro")
+            return redirect(url_for("analise_tela") + "#bancos")
+        registrar(auth.ANALISE, detalhe=f"Conta bancária '{b['apelido']}' ligada à conta contábil {codigo or '(nenhuma)'}")
+        flash(f"Conta bancária '{b['apelido']}' " + (f"ligada à conta contábil {codigo}." if codigo
+                                                     else "sem conta contábil ligada."), "sucesso")
+        return redirect(url_for("analise_tela") + "#bancos")
+
+    @app.post("/analise/importacao/<int:iid>/desfazer")
+    def analise_desfazer(iid: int):
+        g.con.execute("BEGIN IMMEDIATE")
+        try:
+            n = analise.desfazer(g.con, iid, g.usuario["nome"], request.form.get("motivo", ""), agora())
+            g.con.execute("COMMIT")
+        except analise_leitores.ErroAnalise as exc:
+            g.con.execute("ROLLBACK")
+            flash(str(exc), "erro")
+            return redirect(url_for("analise_tela") + "#importacoes")
+        except Exception:
+            g.con.execute("ROLLBACK")
+            raise
+        registrar(auth.ANALISE, detalhe=f"Desfez a importação nº {iid}: {n['removidos']} removido(s), "
+                                        f"{n['restaurados']} saldo(s) restaurado(s), {n['mantidos']} mantido(s) por "
+                                        "outra importação")
+        extra = (f" {n['restaurados']} saldo(s) voltaram ao valor anterior." if n["restaurados"] else "") +             (f" {n['mantidos']} registro(s) ficaram porque outra importação ativa também os trouxe." if n["mantidos"]
+             else "")
+        flash(f"Importação nº {iid} desfeita: {n['removidos']} registro(s) removido(s).{extra}", "sucesso")
+        return redirect(url_for("analise_tela") + "#importacoes")
 
     @app.get("/agenda")
     def agenda_tela():
@@ -2292,6 +2562,56 @@ def criar_app(pasta_dados: Optional[Path] = None, pasta_base: Optional[Path] = N
                                pode_responder_p=lambda p: pendencias_fiscal.pode_responder(p, g.usuario),
                                pend_eventos=lambda pid: pendencias_fiscal.eventos(g.con, pid),
                                acoes_ev=pendencias_fiscal.ACOES_EV)
+
+    # ---------------------------------------------------------------- alerta de retificação do Fiscal (04/12/2026)
+    @app.post("/tarefas/<int:tid>/retificacao")
+    def tarefa_retificacao(tid: int):
+        t = tarefas.tarefa(g.con, tid, agora().date())
+        if t is None:
+            abort(404)
+        if not pode_ver_tarefa(t):
+            negar(f"tarefa {tid}")
+        etapa_id = request.form.get("etapa_id", type=int) or 0
+        campos = {k: request.form.get(k, "") for k in ("tributo", "competencia", "descricao", "valor_anterior",
+                                                        "valor_novo")}
+        try:
+            r = _transacao(lambda: retificacoes.sinalizar(g.con, t, etapa_id, campos, g.usuario, agora()))
+        except retificacoes.ErroRetificacao as exc:
+            flash(str(exc), "erro")
+        else:
+            registrar(auth.TAREFA, detalhe=f"Sinalizou retificação de {r['tributo_rotulo']} {r['comp_br']} – "
+                                           f"{r['empresa_rotulo']}: {r['descricao']}")
+            flash(f"Retificação de {r['tributo_rotulo']} ({r['comp_br']}) sinalizada: o Contábil foi avisado.",
+                  "sucesso")
+        return redirect(url_for("tarefa_ver", tid=tid, de=de_seguro(request.form.get("de"))) + f"#etapa-{etapa_id}")
+
+    def _retificacao_post(rid: int, funcao, verbo: str):
+        r = retificacoes.obter(g.con, rid)
+        if r is None:
+            abort(404)
+        if not retificacoes.pode_ver(r, g.usuario):
+            negar(f"retificação {rid}")
+        try:
+            r = _transacao(funcao)
+        except retificacoes.ErroRetificacao as exc:
+            flash(str(exc), "erro")
+        else:
+            registrar(auth.TAREFA, detalhe=f"{verbo} a retificação de {r['tributo_rotulo']} {r['comp_br']} – "
+                                           f"{r['empresa_rotulo']}")
+            flash(f"Retificação de {r['tributo_rotulo']} ({r['comp_br']}): "
+                  + ("ciência registrada." if verbo == "Deu ciência" else "cancelada."), "sucesso")
+        return redirect((de_seguro(request.form.get("volta")) or url_for("empresa_ficha", cnpj=r["empresa"]))
+                        + "#retificacoes")
+
+    @app.post("/retificacoes/<int:rid>/ciencia")
+    def retificacao_ciencia(rid: int):
+        return _retificacao_post(rid, lambda: retificacoes.dar_ciencia(g.con, rid, request.form.get("texto", ""),
+                                                                       g.usuario, agora()), "Deu ciência")
+
+    @app.post("/retificacoes/<int:rid>/cancelar")
+    def retificacao_cancelar(rid: int):
+        return _retificacao_post(rid, lambda: retificacoes.cancelar(g.con, rid, request.form.get("texto", ""),
+                                                                    g.usuario, agora()), "Cancelou")
 
     @app.post("/tarefas/gerar")
     def tarefas_gerar():

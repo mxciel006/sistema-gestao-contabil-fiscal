@@ -458,7 +458,18 @@ def validar_modelo(campos: Dict) -> Dict:
             "aguarda_fiscal": int(bool(campos.get("aguarda_fiscal")) and dep != "FISCAL"),
             # a planilha não traz esta coluna: sem a chave, o valor atual do modelo é mantido
             **({"revisao_opcional": int(bool(campos["revisao_opcional"]))} if "revisao_opcional" in campos else {}),
+            **({"retificacao": _retificacao(campos["retificacao"], dep, nome)} if "retificacao" in campos else {}),
             **_criterios(campos, nome, per)}
+
+
+def _retificacao(valor, dep: str, nome: str) -> Optional[str]:
+    """Alerta de retificação (04/12/2026): só obrigações do Fiscal; ICMS ou PIS/COFINS (vazio = sem botão)."""
+    valor = str(valor or "").strip().upper()
+    if not valor or dep != "FISCAL":
+        return None
+    if valor not in ("ICMS", "PIS_COFINS"):
+        raise ErroCarteira(f"Tributo da retificação inválido em {nome}: use ICMS ou PIS/COFINS.")
+    return valor
 
 
 def _comp_opcional(valor, rotulo: str) -> Optional[str]:

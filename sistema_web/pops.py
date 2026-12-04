@@ -93,13 +93,18 @@ def da_tela(con: sqlite3.Connection, usuario, endpoint: Optional[str]) -> list:
             if endpoint in [t.strip() for t in (r["telas"] or "").split(",")]]
 
 
-def por_etapa(con: sqlite3.Connection, usuario) -> Dict[str, int]:
+def por_etapa(con: sqlite3.Connection, usuario, incluir_rascunhos: bool = False) -> Dict[str, int]:
     """nome normalizado da etapa -> id do POP ('Como fazer' na tarefa)."""
     where, args = _filtro_visivel(usuario)
     mapa = {}
-    linhas = con.execute(f"SELECT id, etapas FROM pops WHERE etapas IS NOT NULL AND etapas <> ''{where}", args).fetchall()
-    # o POP mais específico (menos etapas ligadas) vence o genérico (01/12/2026: um POP por obrigação do Fiscal)
-    linhas.sort(key=lambda r: (len([n for n in (r["etapas"] or "").splitlines() if n.strip()]), r["id"]))
+    situacoes = "situacao IN ('VIGENTE', 'RASCUNHO')" if incluir_rascunhos or usuario["perfil"] == auth.ADMIN else "situacao = 'VIGENTE'"
+    linhas = con.execute(
+        f"SELECT id, etapas, situacao FROM pops WHERE {situacoes} AND etapas IS NOT NULL AND etapas <> ''{where}",
+        args,
+    ).fetchall()
+    # Um rascunho específico só serve para o Admin quando não há vigente para a etapa.
+    linhas.sort(key=lambda r: (r["situacao"] != "VIGENTE",
+                               sum(bool(n.strip()) for n in r["etapas"].splitlines()), r["id"]))
     for r in linhas:
         for nome in (r["etapas"] or "").splitlines():
             if nome.strip():

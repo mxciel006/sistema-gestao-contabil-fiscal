@@ -895,6 +895,234 @@ MIGRACOES = [
         UNIQUE (etapa_id, banco_id)
     );
     """,
+    # 30 (04/12/2026, pedido do usuário): botão "Aguardando Fiscal" SÓ nas etapas marcadas [Pede Fiscal] no modelo
+    #    (modelo_etapas/tarefa_etapas.pede_fiscal). Marcadas: Importa NF de serviços, Regera Fiscal, Provisiona ICMS,
+    #    Provisiona Simples Nacional e Provisiona PIS e COFINS, nos modelos do Contábil e nas tarefas do Contábil.
+    """
+    ALTER TABLE modelo_etapas ADD COLUMN pede_fiscal INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE tarefa_etapas ADD COLUMN pede_fiscal INTEGER NOT NULL DEFAULT 0;
+    UPDATE modelo_etapas SET pede_fiscal = 1 WHERE nome IN ('Importa NF de serviços', 'Regera Fiscal', 'Provisiona ICMS',
+                   'Provisiona Simples Nacional', 'Provisiona PIS e COFINS')
+      AND modelo_id IN (SELECT id FROM modelos_obrigacao WHERE departamento = 'CONTABIL');
+    UPDATE tarefa_etapas SET pede_fiscal = 1 WHERE nome IN ('Importa NF de serviços', 'Regera Fiscal', 'Provisiona ICMS',
+                   'Provisiona Simples Nacional', 'Provisiona PIS e COFINS')
+      AND tarefa_id IN (SELECT id FROM tarefas WHERE departamento = 'CONTABIL');
+    """,
+    # 31 (04/12/2026, pedido do usuário): (a) ALERTA DE RETIFICAÇÃO do Fiscal (ICMS ou PIS/COFINS), sinalizado na
+    #    etapa do Fechamento Fiscal cuja obrigação tem modelos_obrigacao.retificacao; o Contábil dá ciência (não trava
+    #    etapa, não expira); histórico somente-inclusão. (b) DISTRIBUIÇÃO DE LUCROS ligada à etapa marcada [Lucros]:
+    #    registro de "importado no ERP" (lanctos.txt na Contabilidade, CSV da Reinf no Escrita Fiscal) e descarte
+    #    de lote, com histórico somente-inclusão.
+    """
+    ALTER TABLE modelos_obrigacao ADD COLUMN retificacao TEXT CHECK (retificacao IN ('ICMS', 'PIS_COFINS'));
+    UPDATE modelos_obrigacao SET retificacao = 'ICMS' WHERE departamento = 'FISCAL' AND papel = 'ETAPA'
+      AND nome IN ('ICMS (MG)', 'ICMS CPR 1200 (SP)', 'EFD ICMS/IPI (MG)', 'EFD ICMS/IPI (SP)');
+    UPDATE modelos_obrigacao SET retificacao = 'PIS_COFINS' WHERE departamento = 'FISCAL' AND papel = 'ETAPA'
+      AND nome IN ('PIS e Cofins', 'EFD-Contribuições');
+    CREATE TABLE retificacoes_fiscal (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa         TEXT NOT NULL REFERENCES empresas(cnpj),
+        competencia     TEXT NOT NULL,                 -- AAAA-MM retificada
+        tributo         TEXT NOT NULL CHECK (tributo IN ('ICMS', 'PIS_COFINS')),
+        descricao       TEXT NOT NULL,
+        valor_anterior  INTEGER,                       -- centavos (opcional)
+        valor_novo      INTEGER,                       -- centavos (opcional)
+        tarefa_id       INTEGER NOT NULL REFERENCES tarefas(id),
+        etapa_id        INTEGER NOT NULL REFERENCES tarefa_etapas(id),
+        etapa_nome      TEXT NOT NULL,
+        sinalizada_por_id INTEGER NOT NULL REFERENCES usuarios(id),
+        sinalizada_por  TEXT NOT NULL,
+        sinalizada_em   TEXT NOT NULL,
+        situacao        TEXT NOT NULL DEFAULT 'ABERTA' CHECK (situacao IN ('ABERTA', 'CIENTE', 'CANCELADA')),
+        encerrada_em    TEXT,
+        encerrada_por_id INTEGER REFERENCES usuarios(id),
+        encerrada_por   TEXT,
+        comentario      TEXT
+    );
+    CREATE UNIQUE INDEX ux_retificacao_aberta ON retificacoes_fiscal(empresa, competencia, tributo)
+      WHERE situacao = 'ABERTA';
+    CREATE INDEX ix_retificacoes_empresa ON retificacoes_fiscal(empresa, situacao);
+    CREATE INDEX ix_retificacoes_situacao ON retificacoes_fiscal(situacao, encerrada_em);
+    CREATE TRIGGER retificacoes_sem_delete BEFORE DELETE ON retificacoes_fiscal
+    BEGIN SELECT RAISE(ABORT, 'retificacao nao e apagada: cancele'); END;
+    CREATE TRIGGER retificacoes_encerrada BEFORE UPDATE ON retificacoes_fiscal WHEN OLD.situacao <> 'ABERTA'
+    BEGIN SELECT RAISE(ABORT, 'retificacao encerrada nao muda'); END;
+    CREATE TRIGGER retificacoes_fixos BEFORE UPDATE ON retificacoes_fiscal
+    WHEN NEW.empresa IS NOT OLD.empresa OR NEW.competencia IS NOT OLD.competencia OR NEW.tributo IS NOT OLD.tributo
+      OR NEW.descricao IS NOT OLD.descricao OR NEW.valor_anterior IS NOT OLD.valor_anterior
+      OR NEW.valor_novo IS NOT OLD.valor_novo OR NEW.tarefa_id IS NOT OLD.tarefa_id OR NEW.etapa_id IS NOT OLD.etapa_id
+      OR NEW.sinalizada_por_id IS NOT OLD.sinalizada_por_id OR NEW.sinalizada_em IS NOT OLD.sinalizada_em
+    BEGIN SELECT RAISE(ABORT, 'dados da retificacao sao fixos'); END;
+    CREATE TABLE retificacao_fiscal_eventos (       -- somente-inclusão
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        retificacao_id INTEGER NOT NULL REFERENCES retificacoes_fiscal(id),
+        data_hora      TEXT NOT NULL,
+        usuario_id     INTEGER,
+        usuario        TEXT NOT NULL,
+        acao           TEXT NOT NULL CHECK (acao IN ('SINALIZOU', 'CIENTE', 'CANCELOU')),
+        texto          TEXT
+    );
+    CREATE INDEX ix_retificacao_eventos ON retificacao_fiscal_eventos(retificacao_id);
+    CREATE TRIGGER retificacao_eventos_sem_update BEFORE UPDATE ON retificacao_fiscal_eventos
+    BEGIN SELECT RAISE(ABORT, 'historico da retificacao e somente-inclusao'); END;
+    CREATE TRIGGER retificacao_eventos_sem_delete BEFORE DELETE ON retificacao_fiscal_eventos
+    BEGIN SELECT RAISE(ABORT, 'historico da retificacao e somente-inclusao'); END;
+
+    ALTER TABLE modelo_etapas ADD COLUMN lucros INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE tarefa_etapas ADD COLUMN lucros INTEGER NOT NULL DEFAULT 0;
+    UPDATE modelo_etapas SET lucros = 1 WHERE nome = 'Reinf / Distribuição de Lucros'
+      AND modelo_id IN (SELECT id FROM modelos_obrigacao WHERE departamento = 'CONTABIL');
+    UPDATE tarefa_etapas SET lucros = 1 WHERE nome = 'Reinf / Distribuição de Lucros'
+      AND tarefa_id IN (SELECT id FROM tarefas WHERE departamento = 'CONTABIL');
+    ALTER TABLE distribuicoes_lucros ADD COLUMN lanctos_importado_em TEXT;
+    ALTER TABLE distribuicoes_lucros ADD COLUMN lanctos_importado_por TEXT;
+    ALTER TABLE distribuicoes_lucros ADD COLUMN reinf_importado_em TEXT;
+    ALTER TABLE distribuicoes_lucros ADD COLUMN reinf_importado_por TEXT;
+    ALTER TABLE distribuicoes_lucros ADD COLUMN descartada_em TEXT;
+    ALTER TABLE distribuicoes_lucros ADD COLUMN descartada_por TEXT;
+    ALTER TABLE distribuicoes_lucros ADD COLUMN motivo_descarte TEXT;
+    CREATE INDEX ix_distribuicoes_lucros_empresa ON distribuicoes_lucros(empresa, competencia);
+    CREATE TRIGGER distribuicoes_lucros_sem_delete BEFORE DELETE ON distribuicoes_lucros
+    BEGIN SELECT RAISE(ABORT, 'distribuicao de lucros nao e apagada: descarte'); END;
+    CREATE TRIGGER distribuicoes_lucros_descartada BEFORE UPDATE ON distribuicoes_lucros
+    WHEN OLD.descartada_em IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'distribuicao descartada nao muda'); END;
+    CREATE TABLE distribuicao_lucros_eventos (      -- somente-inclusão
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        distribuicao_id INTEGER NOT NULL REFERENCES distribuicoes_lucros(id),
+        empresa         TEXT NOT NULL,
+        data_hora       TEXT NOT NULL,
+        usuario         TEXT NOT NULL,
+        acao            TEXT NOT NULL CHECK (acao IN ('EXPORTOU', 'LANCTOS_IMPORTADO', 'LANCTOS_DESFEITO',
+                                                      'REINF_IMPORTADA', 'REINF_DESFEITA', 'DESCARTOU')),
+        detalhe         TEXT
+    );
+    CREATE INDEX ix_distribuicao_eventos ON distribuicao_lucros_eventos(distribuicao_id);
+    CREATE TRIGGER distribuicao_eventos_sem_update BEFORE UPDATE ON distribuicao_lucros_eventos
+    BEGIN SELECT RAISE(ABORT, 'historico da distribuicao de lucros e somente-inclusao'); END;
+    CREATE TRIGGER distribuicao_eventos_sem_delete BEFORE DELETE ON distribuicao_lucros_eventos
+    BEGIN SELECT RAISE(ABORT, 'historico da distribuicao de lucros e somente-inclusao'); END;
+    """,
+    # 32 (04/12/2026, pedido do usuário): aba ANÁLISE (só Admin), BASE PRÓPRIA (não usa lancamentos_contabeis nem
+    #    planos_contas). Importações somente-inclusão (só a marca de desfeita muda, uma vez); reenvio mescla sem
+    #    duplicar (chave única); valores em centavos; natureza normalizada por conta (manual prevalece).
+    """
+    CREATE TABLE analise_importacoes (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa       TEXT NOT NULL REFERENCES empresas(cnpj),
+        arquivo       TEXT NOT NULL,
+        sha256        TEXT NOT NULL,
+        tamanho       INTEGER NOT NULL,
+        tipo          TEXT NOT NULL,
+        periodo_ini   TEXT, periodo_fim TEXT,
+        novos         INTEGER NOT NULL DEFAULT 0,
+        atualizados   INTEGER NOT NULL DEFAULT 0,
+        mantidos      INTEGER NOT NULL DEFAULT 0,
+        avisos        TEXT,
+        conta_bancaria_id INTEGER,
+        por           TEXT NOT NULL,
+        em            TEXT NOT NULL,
+        desfeita_em   TEXT, desfeita_por TEXT, motivo_desfazer TEXT
+    );
+    CREATE INDEX ix_analise_imp ON analise_importacoes(empresa, em);
+    CREATE TRIGGER analise_imp_sem_delete BEFORE DELETE ON analise_importacoes
+    BEGIN SELECT RAISE(ABORT, 'importacoes da analise sao somente-inclusao'); END;
+    CREATE TRIGGER analise_imp_dados_fixos BEFORE UPDATE OF empresa, arquivo, sha256, tamanho, tipo, periodo_ini,
+        periodo_fim, novos, atualizados, mantidos, avisos, conta_bancaria_id, por, em ON analise_importacoes
+    BEGIN SELECT RAISE(ABORT, 'importacoes da analise sao somente-inclusao'); END;
+    CREATE TRIGGER analise_imp_desfeita_fixa BEFORE UPDATE ON analise_importacoes WHEN OLD.desfeita_em IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'importacao ja desfeita'); END;
+    CREATE TABLE analise_contas (
+        empresa         TEXT NOT NULL REFERENCES empresas(cnpj),
+        codigo          INTEGER NOT NULL,
+        classificacao   TEXT NOT NULL,
+        descricao       TEXT NOT NULL,
+        analitica       INTEGER NOT NULL,
+        natureza        TEXT NOT NULL,
+        natureza_manual TEXT,
+        manual_por      TEXT, manual_em TEXT,
+        importacao_id   INTEGER REFERENCES analise_importacoes(id),
+        PRIMARY KEY (empresa, codigo)
+    );
+    CREATE INDEX ix_analise_contas_classif ON analise_contas(empresa, classificacao);
+    CREATE TABLE analise_saldos (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa       TEXT NOT NULL REFERENCES empresas(cnpj),
+        periodo_ini   TEXT NOT NULL, periodo_fim TEXT NOT NULL,
+        codigo        INTEGER NOT NULL,
+        anterior      INTEGER NOT NULL, debito INTEGER NOT NULL, credito INTEGER NOT NULL, atual INTEGER NOT NULL,
+        importacao_id INTEGER NOT NULL REFERENCES analise_importacoes(id),
+        UNIQUE (empresa, periodo_ini, periodo_fim, codigo)
+    );
+    CREATE TABLE analise_lancamentos (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa       TEXT NOT NULL REFERENCES empresas(cnpj),
+        competencia   TEXT NOT NULL,
+        data          TEXT NOT NULL,
+        numero        TEXT,
+        debito        INTEGER NOT NULL DEFAULT 0,
+        credito       INTEGER NOT NULL DEFAULT 0,
+        valor         INTEGER NOT NULL,
+        historico     TEXT,
+        fonte         TEXT NOT NULL,
+        importacao_id INTEGER NOT NULL REFERENCES analise_importacoes(id),
+        chave         TEXT NOT NULL UNIQUE
+    );
+    CREATE INDEX ix_analise_lanc_comp ON analise_lancamentos(empresa, competencia);
+    CREATE INDEX ix_analise_lanc_data ON analise_lancamentos(empresa, data);
+    CREATE INDEX ix_analise_lanc_imp ON analise_lancamentos(importacao_id);
+    CREATE TABLE analise_contas_bancarias (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa        TEXT NOT NULL REFERENCES empresas(cnpj),
+        apelido        TEXT NOT NULL,
+        banco          TEXT, agencia TEXT, conta TEXT,
+        conta_contabil INTEGER,
+        criado_em      TEXT NOT NULL, criado_por TEXT
+    );
+    CREATE UNIQUE INDEX ux_analise_cb ON analise_contas_bancarias(empresa, apelido COLLATE NOCASE);
+    CREATE TABLE analise_extrato (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa           TEXT NOT NULL REFERENCES empresas(cnpj),
+        conta_bancaria_id INTEGER NOT NULL REFERENCES analise_contas_bancarias(id),
+        competencia       TEXT NOT NULL,
+        data              TEXT NOT NULL,
+        valor             INTEGER NOT NULL,
+        descricao         TEXT, documento TEXT, fitid TEXT,
+        fonte             TEXT NOT NULL,
+        importacao_id     INTEGER NOT NULL REFERENCES analise_importacoes(id),
+        chave             TEXT NOT NULL UNIQUE
+    );
+    CREATE INDEX ix_analise_ext_comp ON analise_extrato(empresa, competencia);
+    CREATE INDEX ix_analise_ext_imp ON analise_extrato(importacao_id);
+    CREATE TABLE analise_mapeamentos (
+        assinatura    TEXT PRIMARY KEY,
+        mapa          TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL, por TEXT
+    );
+    """,
+    # 33 - Análise: o que CADA importação trouxe (novo, atualizado ou mantido), para o "Desfazer" não apagar registro
+    # que outra importação ativa também trouxe e restaurar o saldo que ela substituiu (revisão de 04/12/2026).
+    # tabela: L lançamento, X extrato, S saldo, C conta; chave: a do registro (S = empresa|ini|fim|código,
+    # C = empresa|código); anterior: JSON dos valores substituídos (saldo atualizado).
+    """
+    CREATE TABLE analise_importacao_itens (
+        importacao_id INTEGER NOT NULL REFERENCES analise_importacoes(id),
+        tabela        TEXT NOT NULL CHECK (tabela IN ('L', 'X', 'S', 'C')),
+        chave         TEXT NOT NULL,
+        anterior      TEXT,
+        PRIMARY KEY (importacao_id, tabela, chave)
+    ) WITHOUT ROWID;
+    CREATE INDEX ix_analise_itens_chave ON analise_importacao_itens(tabela, chave);
+    INSERT OR IGNORE INTO analise_importacao_itens (importacao_id, tabela, chave)
+        SELECT importacao_id, 'L', chave FROM analise_lancamentos;
+    INSERT OR IGNORE INTO analise_importacao_itens (importacao_id, tabela, chave)
+        SELECT importacao_id, 'X', chave FROM analise_extrato;
+    INSERT OR IGNORE INTO analise_importacao_itens (importacao_id, tabela, chave)
+        SELECT importacao_id, 'S', empresa || '|' || periodo_ini || '|' || periodo_fim || '|' || codigo
+        FROM analise_saldos;
+    INSERT OR IGNORE INTO analise_importacao_itens (importacao_id, tabela, chave)
+        SELECT importacao_id, 'C', empresa || '|' || codigo FROM analise_contas WHERE importacao_id IS NOT NULL;
+    """
 ]
 
 

@@ -1,0 +1,17 @@
+{# Histórico das distribuições de lucros na ficha da empresa (04/12/2026). #}
+<details class="bloco" id="lucros-historico" {{ 'open' if lucros_lotes | selectattr('situacao', 'in', ['PENDENTE', 'PARCIAL']) | list }}>
+  <summary><h2 class="inline">Distribuições de lucros <small>{{ lucros_lotes | length }}</small></h2></summary>
+  <div class="tabela-rolagem"><table class="tabela-limpa">
+    <thead><tr><th>Lote</th><th>Competência</th><th>Total</th><th>Pagamento</th><th>Exportado</th><th>Contabilidade</th><th>Reinf</th><th>Situação</th></tr></thead>
+    <tbody>{% for d in lucros_lotes %}
+      <tr><td><a href="{{ url_for('lucros_ver', did=d.id, de=request.full_path.rstrip('?')) }}">nº {{ d.id }}</a></td>
+        <td>{{ comp_br(d.competencia) }}</td><td class="sem-quebra">{{ d.total_txt }}</td>
+        <td class="sem-quebra">{{ d.data_pagamento[8:10] }}/{{ d.data_pagamento[5:7] }}/{{ d.data_pagamento[:4] }}</td>
+        <td>{{ d.criado_em | data_br }} · {{ d.criado_por | pessoa }}</td>
+        <td>{{ '✓ ' ~ (d.lanctos_importado_em | data_br) if d.lanctos_importado_em else ('—' if d.situacao == 'DESCARTADA' else 'falta') }}</td>
+        <td>{% if not d.reinf %}<span class="dica sem-margem">sem CSV</span>{% else %}{{ '✓ ' ~ (d.reinf_importado_em | data_br) if d.reinf_importado_em else ('—' if d.situacao == 'DESCARTADA' else 'falta') }}{% endif %}</td>
+        <td><span class="etq lucros-selo lucros-selo-{{ d.situacao }}">{{ d.situacao_rotulo }}</span></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="dica">Envio ao ERP por arquivo (lanctos.txt e CSV da Reinf); marque a importação em cada lote. A integração direta depende da API da fornecedor do ERP (em espera).</p>
+</details>

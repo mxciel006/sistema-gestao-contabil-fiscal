@@ -1,6 +1,7 @@
 """Chat interno (26/11/2026): conversa direta entre setores, anexos, responder, reagir, editar/apagar com original para
-o Admin, leitura (entregue/lida), contador, canais (Avisos só Admin escreve), grupos só Admin, supervisão do Admin
-(só leitura, não marca lida, vai ao log), busca e polling que não renova a sessão."""
+o Admin, leitura (entregue/lida), contador, canais RETIRADOS (04/12/2026; aviso = grupo em que só o Admin escreve), grupos só
+Admin, foto do grupo (só Admin) e participantes, supervisão do Admin (só leitura, não marca lida, vai ao log), busca e
+polling que não renova a sessão."""
 import io
 import pathlib
 import sys
@@ -66,10 +67,11 @@ def test_chat_completo(ctx):
     assert bia.get(f"/chat/anexo/{aid}").status_code == 404
     assert rui.get(f"/chat/anexo/{aid}").status_code == 404                         # anexo de mensagem apagada
     assert admin.get(f"/chat/anexo/{aid}").status_code == 200
-    # canais: Avisos gerais só o Admin escreve; canal do setor
-    convs = {c["nome"]: c for c in bia.get("/chat/api/conversas").get_json()["conversas"]}
-    assert "Avisos gerais" in convs and "Dep. Contábil" in convs and "Dep. Fiscal" not in convs
-    avisos = convs["Avisos gerais"]["id"]
+    # canais retirados (04/12/2026): nenhum existe nem aparece; aviso do Admin = grupo com "Só o Admin escreve"
+    assert not consulta(app, "SELECT 1 FROM chat_conversas WHERE tipo = 'CANAL'")
+    assert all(c["tipo"] != "CANAL" for c in bia.get("/chat/api/conversas").get_json()["conversas"])
+    avisos = admin.post("/chat/api/grupo", data={"csrf": tadm, "nome": "Sistema Informativos", "membros": [ids["biac"]],
+                                                 "so_admin": "1"}).get_json()["id"]
     assert "erro" in bia.post(f"/chat/api/c/{avisos}/enviar", data={"csrf": tb, "texto": "oi"}).get_json()
     assert "id" in admin.post(f"/chat/api/c/{avisos}/enviar", data={"csrf": tadm, "texto": "Reunião às 16h"}).get_json()
     assert bia.get("/chat/api/novidades").get_json()["total"] == 1
@@ -111,3 +113,67 @@ def test_chat_completo(ctx):
     rel.avancar(minutes=10)
     assert ana.get("/chat/api/novidades").status_code == 302
 
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def test_chat_grupo_foto_participantes_e_canais_antigos(ctx):
+    app, _ = ctx
+    from sistema_web import chat, db
+    admin = admin_logado(app)
+    ana = colaborador_logado(app, admin, "Ana Fiscal", "anaf", "FISCAL")
+    rui = colaborador_logado(app, admin, "Rui Pessoal", "ruip", "DP")
+    ids = {r["login"]: r["id"] for r in consulta(app, "SELECT id, login FROM usuarios")}
+    ta, tadm = tok(ana), tok(admin)
+    gid = admin.post("/chat/api/grupo", data={"csrf": tadm, "nome": "Sistema Informativos",
+                                              "membros": [ids["anaf"]]}).get_json()["id"]
+    # participantes: o membro vê nome, setor e status; quem não é membro não vê
+    conv = ana.get(f"/chat/api/c/{gid}").get_json()["conversa"]
+    assert {m["nome"]: m["setor"] for m in conv["membros"]} == {"Ana Fiscal": "Fiscal",
+                                                                consulta(app, "SELECT nome FROM usuarios WHERE id = ?",
+                                                                         ids["admin"])[0]["nome"]: "Admin"}
+    assert all("online" in m for m in conv["membros"]) and conv["foto"] is None
+    assert rui.get(f"/chat/api/c/{gid}").status_code == 403
+    # foto: só o Admin envia; formato e tamanho conferidos
+    url = f"/chat/api/grupo/{gid}/foto"
+    assert ana.post(url, data={"csrf": ta, "foto": (io.BytesIO(PNG), "g.png")}).status_code == 403
+    assert "erro" in admin.post(url, data={"csrf": tadm, "foto": (io.BytesIO(b"GIF89a" + b"0" * 20), "g.gif")}).get_json()
+    assert "erro" in admin.post(url, data={"csrf": tadm, "foto": (io.BytesIO(b"texto qualquer"), "g.png")}).get_json()
+    grande = PNG + b"0" * (2 * 1024 * 1024)
+    assert "2 MB" in admin.post(url, data={"csrf": tadm, "foto": (io.BytesIO(grande), "g.png")}).get_json()["erro"]
+    r = admin.post(url, data={"csrf": tadm, "foto": (io.BytesIO(PNG), "g.png")}).get_json()
+    assert r["foto"].startswith(f"/chat/grupo/{gid}/foto?v=")
+    assert consulta(app, "SELECT 1 FROM acessos WHERE detalhe LIKE 'Trocou a foto do grupo%'")
+    # aparece na lista e no cabeçalho; membro e Admin baixam, quem não é membro não
+    lista = {c["id"]: c for c in ana.get("/chat/api/conversas").get_json()["conversas"]}
+    assert lista[gid]["foto"] == r["foto"] and ana.get(f"/chat/api/c/{gid}").get_json()["conversa"]["foto"] == r["foto"]
+    assert ana.get(r["foto"]).data == PNG
+    assert rui.get(r["foto"]).status_code == 404
+    # trocar por JPG apaga a PNG; remover volta ao ícone padrão
+    jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 40
+    assert admin.post(url, data={"csrf": tadm, "foto": (io.BytesIO(jpg), "g.jpeg")}).get_json()["ok"]
+    pasta = pathlib.Path(app.config["CAMINHO_DB"]).parent / "chat" / "grupos"
+    assert sorted(p.name for p in pasta.iterdir()) == [f"{gid}.jpg"]
+    assert admin.post(url, data={"csrf": tadm, "remover": "1"}).get_json()["foto"] is None
+    assert not list(pasta.iterdir()) and ana.get(f"/chat/grupo/{gid}/foto").status_code == 404
+    # canal antigo (base de antes de 04/12/2026): vazio é apagado; com mensagem fica oculto
+    con = db.conectar(app.config["CAMINHO_DB"])
+    try:
+        for chave in ("canal:TODOS", "canal:DP"):
+            con.execute("INSERT INTO chat_conversas (tipo, nome, chave, alvo, criado_em) VALUES ('CANAL', 'x', ?, 'DP', "
+                        "'2026-11-26 10:00:00')", (chave,))
+        cheio = con.execute("SELECT id FROM chat_conversas WHERE chave = 'canal:DP'").fetchone()["id"]
+        con.execute("INSERT INTO chat_membros (conversa_id, usuario_id, entrou_em) VALUES (?, ?, '2026-11-26')",
+                    (cheio, ids["ruip"]))
+        mid = con.execute("INSERT INTO chat_mensagens (conversa_id, autor_id, texto, criado_em) VALUES (?, ?, 'antiga', "
+                          "'2026-11-26 10:00:00')", (cheio, ids["admin"])).lastrowid
+        con.execute("UPDATE chat_conversas SET ultima_msg_id = ? WHERE id = ?", (mid, cheio))
+        assert chat.remover_canais(con) == 1
+    finally:
+        con.close()
+    assert [r["id"] for r in consulta(app, "SELECT id FROM chat_conversas WHERE tipo = 'CANAL'")] == [cheio]
+    assert all(c["tipo"] != "CANAL" for c in rui.get("/chat/api/conversas").get_json()["conversas"])
+    assert rui.get("/chat/api/novidades").get_json()["total"] == 0
+    assert rui.get(f"/chat/api/c/{cheio}").status_code == 403 and admin.get(f"/chat/api/c/{cheio}").status_code == 403
+    assert not rui.get("/chat/api/busca?q=antiga").get_json()["mensagens"]

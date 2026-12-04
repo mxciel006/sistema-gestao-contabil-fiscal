@@ -15,7 +15,8 @@ def test_fluxo_contabil_fiscal(ctx):
     carlos, ana, rob, _ = preparar(app, admin)
     instalar_e_gerar(app, admin)
     tid = tarefa_de(app, BETA, RP)["id"]
-    eid = etapas_de(app, tid)[0]["id"]
+    NF = 3                                     # "Importa NF de serviços" (marca [Pede Fiscal])
+    eid = etapas_de(app, tid)[NF]["id"]
     tarefa = f"/tarefas/{tid}"
     quadro = "/pendencias-fiscal"
     descricao = "Conferir os lançamentos fiscais"
@@ -33,6 +34,13 @@ def test_fluxo_contabil_fiscal(ctx):
         return cliente.post(f"{quadro}/{pid}/{rota}", data={
             "csrf": csrf(cliente, quadro), "acao": acao, "texto": texto})
 
+    # botão só nas etapas marcadas [Pede Fiscal]; etapa sem a marca recusa no servidor
+    html = rob.get(tarefa).get_data(as_text=True)
+    assert html.count("botao-aguarda-fiscal") == 4            # NF de serviços, Regera Fiscal, ICMS, PIS e COFINS
+    extrato = etapas_de(app, tid)[0]["id"]
+    rob.post(tarefa + "/aguardar-fiscal", data={"csrf": csrf(rob, tarefa), "etapa_id": extrato,
+                                                "descricao": descricao})
+    assert not consulta(app, "SELECT id FROM pendencias_fiscal WHERE etapa_id=?", extrato)
     abrir("")
     assert not registros()
     abrir(descricao)
@@ -44,17 +52,20 @@ def test_fluxo_contabil_fiscal(ctx):
                 con.execute(f"UPDATE pendencias_fiscal SET {campo}=NULL WHERE etapa_id=?", (eid,))
     assert descricao in carlos.get("/", follow_redirects=True).get_data(as_text=True)
     assert consulta(app, "SELECT id FROM chat_mensagens WHERE texto LIKE ?", f"%{descricao}%")
-    assert descricao in rob.get(tarefa).get_data(as_text=True)
+    html = rob.get(tarefa).get_data(as_text=True)
+    assert descricao in html and ">aguardando Fiscal</span>" in html
     assert descricao in carlos.get(quadro).get_data(as_text=True)
     assert descricao in carlos.get(f"/empresas/{BETA}").get_data(as_text=True)
     for acao in ("CONCLUIR", "NAO_APLICA"):
         mexer(rob, tid, eid, acao)
-        assert etapas_de(app, tid)[0]["situacao"] == "PENDENTE"
+        assert etapas_de(app, tid)[NF]["situacao"] == "PENDENTE"
     assert responder(ana, "LIBERAR").status_code == 403
     responder(carlos, "RECUSAR")
     assert registros()[0]["situacao"] == "ABERTA"
     responder(carlos, "LIBERAR")
     assert registros()[0]["situacao"] == "LIBERADA"
+    assert "Concluído pelo Fiscal" in rob.get(tarefa).get_data(as_text=True)
+    assert etapas_de(app, tid)[NF]["situacao"] == "PENDENTE"       # o Contábil ainda conclui
     assert "fiscal liberou" in rob.get("/", follow_redirects=True).get_data(as_text=True).lower()
     abrir(descricao)
     responder(rob, "CANCELAR", "Pedido duplicado")
@@ -68,8 +79,10 @@ def test_fluxo_contabil_fiscal(ctx):
     assert descricao in admin.get("/", follow_redirects=True).get_data(as_text=True)
     responder(ana, "RECUSAR", "Corrigir o lançamento")
     assert registros()[-1]["situacao"] == "RECUSADA"
+    html = rob.get(tarefa).get_data(as_text=True)
+    assert "Recusado pelo Fiscal" in html and "Corrigir o lançamento" in html
     mexer(rob, tid, eid, "CONCLUIR")
-    assert etapas_de(app, tid)[0]["situacao"] != "PENDENTE"
+    assert etapas_de(app, tid)[NF]["situacao"] != "PENDENTE"
     dp = colaborador_logado(app, admin, "Pessoa DP", "pessoadp", "DP")
     assert dp.get(quadro).status_code == 403
 
@@ -82,7 +95,7 @@ def test_telas_fila_sem_responsavel_e_faixa_no_fiscal(ctx):
     carlos, ana, rob, ids = preparar(app, admin)
     instalar_e_gerar(app, admin)
     tid = tarefa_de(app, BETA, RP)["id"]
-    eid = etapas_de(app, tid)[1]["id"]
+    eid = etapas_de(app, tid)[4]["id"]                 # "Regera Fiscal" (marca [Pede Fiscal])
     with closing(db.conectar(app.config["CAMINHO_DB"])) as con:
         con.execute("UPDATE modelos_obrigacao SET papel = 'FECHAMENTO' WHERE nome = 'Lançamento de NF'")
     fiscal_tid = tarefa_de(app, BETA, "Lançamento de NF")["id"]

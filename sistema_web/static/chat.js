@@ -220,7 +220,6 @@
     naoLida: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/>',
     olho: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     fixar: '<path d="M12 17v5"/><path d="M9 3h6l-1 6 4 4H6l4-4z"/>',
-    hash: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
     grupo: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.6c2 .7 3.5 2.4 3.5 5.4"/>',
     seta: '<path d="m6 9 6 6 6-6"/>',
     voltar: '<path d="m15 18-6-6 6-6"/>',
@@ -269,12 +268,28 @@
       if (c.online !== undefined) a.appendChild(el("span", "pres " + (c.online ? "pres-on" : "pres-off")));
       return a;
     }
+    if (c.foto) {   // foto do grupo (04/12/2026)
+      var f = el("span", "avatar " + classe), img = el("img", "avatar-img"); img.src = c.foto; img.alt = "";
+      f.appendChild(img); return f;
+    }
     var g = el("span", "avatar " + classe + " chat-av-tipo");
-    g.appendChild(ic(c.tipo === "CANAL" ? "hash" : "grupo"));
+    g.appendChild(ic("grupo"));
     return g;
   }
+  // foto do grupo: só o Admin envia (PNG/JPG/WEBP até 2 MB; o servidor confere de novo)
+  var FOTO_ACEITA = ".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp";
+  function conferirFoto(arq) {
+    if (!/\.(png|jpe?g|webp)$/i.test(arq.name)) return "Use uma imagem PNG, JPG ou WEBP.";
+    if (arq.size > 2 * 1024 * 1024) return "A foto passa de 2 MB.";
+    return "";
+  }
+  function enviarFotoGrupo(gid, arq) {
+    var f = new FormData();
+    if (arq) f.append("foto", arq); else f.append("remover", "1");
+    return post(cfg.dataset.urlGrupo + "/" + gid + "/foto", f);
+  }
   var VISOES = { todas: "Todas as conversas", naoLidas: "Não lidas", fixadas: "Fixadas", supervisao: "Supervisão (todas)" };
-  var SECOES = [["CANAL", "Canais"], ["GRUPO", "Grupos"], ["DIRETA", "Mensagens diretas"]];
+  var SECOES = [["GRUPO", "Grupos"], ["DIRETA", "Mensagens diretas"]];   // canais retirados em 04/12/2026
 
   // ---------------------------------------------------------------- componente
   function ChatUI(raiz) {
@@ -312,7 +327,7 @@
     // --- coluna 2: lista
     var painelLista = el("div", "chat-lista-painel");
     var listaCab = el("div", "chat-lista-cab");
-    var btMenu = botaoIc("menu", "Mostrar canais e grupos", "chat-bt-menu");
+    var btMenu = botaoIc("menu", "Mostrar grupos e conversas", "chat-bt-menu");
     var listaTitulo = el("strong", "chat-lista-titulo", VISOES.todas);
     listaCab.appendChild(btMenu); listaCab.appendChild(listaTitulo);
     var pills = el("div", "chat-pills");
@@ -353,7 +368,7 @@
     var linhaEnvio = el("div", "chat-envio");
     var btClip = botaoIc("clipe", "Anexar arquivos (ou arraste / cole um print)");
     var inputArq = el("input"); inputArq.type = "file"; inputArq.multiple = true; inputArq.hidden = true;
-    var caixa = el("textarea", "chat-caixa"); caixa.rows = 1; caixa.placeholder = "Escreva uma mensagem… (Enter envia, Shift+Enter quebra linha)";
+    var caixa = el("textarea", "chat-caixa"); caixa.rows = 1; caixa.placeholder = "Escreva uma mensagem...";   // Enter envia, Shift+Enter quebra linha (comportamento mantido)
     var btEnviar = botaoIc("enviar", "Enviar", "chat-bt-enviar");
     linhaEnvio.appendChild(btClip); linhaEnvio.appendChild(inputArq); linhaEnvio.appendChild(caixa); linhaEnvio.appendChild(btEnviar);
     var somenteLeitura = el("div", "chat-leitura"); somenteLeitura.hidden = true;
@@ -452,7 +467,7 @@
       l1.appendChild(nome);
       if (c.supervisao) l1.appendChild(el("span", "chat-etq", "supervisão"));
       var prev = c.ultima ? (c.tipo !== "DIRETA" ? c.ultima.autor.split(" ")[0] + ": " : "") + c.ultima.trecho
-        : (c.tipo === "DIRETA" ? (c.setor || "") : c.tipo === "CANAL" ? "Canal do setor" : "Grupo");
+        : (c.tipo === "DIRETA" ? (c.setor || "") : "Grupo");
       var l2 = el("span", "chat-item-l2", prev);
       txt.appendChild(l1); txt.appendChild(l2);
       var dir = el("span", "chat-item-dir");
@@ -576,6 +591,37 @@
       formEl.appendChild(cabForm(dados ? "Editar grupo" : "Novo grupo"));
       var nome = el("input", "chat-busca chat-campo"); nome.placeholder = "Nome do grupo"; nome.maxLength = 60; nome.value = dados ? dados.nome : "";
       formEl.appendChild(nome);
+      // foto do grupo (opcional): prévia lida como data: (a CSP não aceita blob:), enviada depois de salvar
+      var fotoLinha = el("div", "chat-foto-linha");
+      var fotoAv = avatarConversa({ tipo: "GRUPO", foto: dados ? dados.foto : null }, "chat-av-foto");
+      var fotoArq = el("input"); fotoArq.type = "file"; fotoArq.accept = FOTO_ACEITA; fotoArq.hidden = true;
+      var btFoto = el("button", "botao secundario pequeno", dados && dados.foto ? "Trocar foto" : "Escolher foto"); btFoto.type = "button";
+      var btSemFoto = el("button", "botao-link", "Remover foto"); btSemFoto.type = "button"; btSemFoto.hidden = !(dados && dados.foto);
+      var fotoInfo = el("span", "chat-foto-info", "PNG, JPG ou WEBP, até 2 MB");
+      var fotoEscolhida = null, fotoRemover = false;
+      function mostrarFoto(url) {
+        var novo = avatarConversa({ tipo: "GRUPO", foto: url }, "chat-av-foto");
+        fotoLinha.replaceChild(novo, fotoAv); fotoAv = novo;
+      }
+      btFoto.addEventListener("click", function () { fotoArq.click(); });
+      fotoArq.addEventListener("change", function () {
+        var arq = fotoArq.files[0]; fotoArq.value = "";
+        if (!arq) return;
+        var erro = conferirFoto(arq);
+        if (erro) { alert(erro); return; }
+        fotoEscolhida = arq; fotoRemover = false;
+        var leitor = new FileReader();
+        leitor.onload = function () { mostrarFoto(leitor.result); };
+        leitor.readAsDataURL(arq);
+        btSemFoto.hidden = false; fotoInfo.textContent = arq.name;
+      });
+      btSemFoto.addEventListener("click", function () {
+        fotoEscolhida = null; fotoRemover = !!(dados && dados.foto); mostrarFoto(null);
+        btSemFoto.hidden = true; fotoInfo.textContent = "PNG, JPG ou WEBP, até 2 MB";
+      });
+      fotoLinha.appendChild(fotoAv); fotoLinha.appendChild(btFoto); fotoLinha.appendChild(btSemFoto);
+      fotoLinha.appendChild(fotoInfo); fotoLinha.appendChild(fotoArq);
+      formEl.appendChild(fotoLinha);
       var lbl = el("label", "opcao"); var so = el("input"); so.type = "checkbox"; so.checked = dados ? dados.so_admin_escreve : false;
       lbl.appendChild(so); lbl.appendChild(document.createTextNode(" Só o Admin escreve (avisos)")); formEl.appendChild(lbl);
       formEl.appendChild(el("p", "chat-form-rotulo", "Participantes"));
@@ -595,7 +641,12 @@
         if (dados) d.id = dados.id;
         post(cfg.dataset.urlGrupo, d).then(function (r) {
           if (r.erro) { alert(r.erro); return; }
-          self.recarregarLista(); self.abrir(r.id);
+          var depois = function () { self.recarregarLista(); self.abrir(r.id); };
+          if (!fotoEscolhida && !fotoRemover) { depois(); return; }
+          enviarFotoGrupo(r.id, fotoEscolhida).then(function (x) {
+            if (x.erro) alert("O grupo foi salvo, mas a foto não: " + x.erro);
+            depois();
+          }).catch(depois);
         });
       });
       cancelar.addEventListener("click", function () { mostrarPainel(self.aberta ? "conv" : "lista"); });
@@ -603,8 +654,84 @@
       mostrarPainel("form"); nome.focus();
     }
     if (btGrupo) btGrupo.addEventListener("click", function (ev) { ev.preventDefault(); ev.stopPropagation(); formGrupo(null); });
-    btEditarGrupo.addEventListener("click", function () {
-      get(cfg.dataset.urlGrupo + "/" + self.aberta).then(formGrupo);
+    function editarGrupo() {
+      var foto = estado.conv ? estado.conv.foto : null;
+      get(cfg.dataset.urlGrupo + "/" + self.aberta).then(function (d) { d.foto = foto; formGrupo(d); });
+    }
+    btEditarGrupo.addEventListener("click", editarGrupo);
+
+    // participantes do grupo (04/12/2026): clique no avatar ou no título do grupo; todos os membros veem
+    function painelGrupo() {
+      var c = estado.conv;
+      if (!c || c.tipo !== "GRUPO") return;
+      fecharNav();
+      formEl.textContent = "";
+      formEl.appendChild(cabForm("Participantes"));
+      var topo = el("div", "chat-grupo-topo");
+      topo.appendChild(avatarConversa({ tipo: "GRUPO", foto: c.foto }, "chat-av-foto"));
+      var tt = el("div", "chat-grupo-tt");
+      tt.appendChild(el("strong", "", c.nome || "Grupo"));
+      var on = c.membros.filter(function (m) { return m.online; }).length;
+      tt.appendChild(el("span", "chat-item-l2", c.membros.length + " participante(s) · " + on + " online"));
+      topo.appendChild(tt);
+      formEl.appendChild(topo);
+      if (ADMIN) {
+        var acoes = el("div", "acoes chat-grupo-acoes");
+        var arq = el("input"); arq.type = "file"; arq.accept = FOTO_ACEITA; arq.hidden = true;
+        var bt = el("button", "botao secundario pequeno", c.foto ? "Trocar foto" : "Enviar foto"); bt.type = "button";
+        bt.addEventListener("click", function () { arq.click(); });
+        arq.addEventListener("change", function () {
+          var f = arq.files[0]; arq.value = "";
+          if (!f) return;
+          var erro = conferirFoto(f);
+          if (erro) { alert(erro); return; }
+          enviarFotoGrupo(c.id, f).then(function (r) {
+            if (r.erro) { alert(r.erro); return; }
+            c.foto = r.foto; self.recarregarLista(); cabAv.textContent = ""; carregar(false); painelGrupo();
+          });
+        });
+        acoes.appendChild(bt); acoes.appendChild(arq);
+        if (c.foto) {
+          var rm = el("button", "botao-link", "Remover foto"); rm.type = "button";
+          rm.addEventListener("click", function () {
+            if (!confirm("Remover a foto do grupo? Volta o ícone padrão.")) return;
+            enviarFotoGrupo(c.id, null).then(function (r) {
+              if (r.erro) { alert(r.erro); return; }
+              c.foto = null; self.recarregarLista(); cabAv.textContent = ""; carregar(false); painelGrupo();
+            });
+          });
+          acoes.appendChild(rm);
+        }
+        var ed = el("button", "botao-link", "Editar grupo"); ed.type = "button";
+        ed.addEventListener("click", editarGrupo);
+        acoes.appendChild(ed);
+        formEl.appendChild(acoes);
+      }
+      var lst = el("div", "chat-lista chat-participantes");
+      c.membros.forEach(function (m) {
+        var it = el("div", "chat-item chat-participante");
+        var av = avatar("chat-av", m.nome, m.id); av.appendChild(el("span", "pres " + (m.online ? "pres-on" : "pres-off")));
+        var tx = el("span", "chat-item-txt");
+        var l1 = el("span", "chat-item-l1"); l1.appendChild(el("strong", "", m.nome));
+        if (m.id === EU) l1.appendChild(el("span", "chat-etq", "você"));
+        tx.appendChild(l1);
+        tx.appendChild(el("span", "chat-item-l2", (m.setor || "") + (m.setor ? " · " : "") + (m.online ? "Online" : "Offline")));
+        it.appendChild(av); it.appendChild(tx);
+        if (m.id !== EU && c.acesso === "MEMBRO") {
+          var msg = botaoIc("escrever", "Mensagem direta para " + m.nome, "chat-participante-msg");
+          msg.addEventListener("click", function () { conversarCom(m.id); });
+          it.appendChild(msg);
+        }
+        lst.appendChild(it);
+      });
+      formEl.appendChild(lst);
+      mostrarPainel("form");
+    }
+    [cabAv, cabTxt].forEach(function (alvo) {
+      alvo.addEventListener("click", function () { painelGrupo(); });
+      alvo.addEventListener("keydown", function (ev) {
+        if ((ev.key === "Enter" || ev.key === " ") && estado.conv && estado.conv.tipo === "GRUPO") { ev.preventDefault(); painelGrupo(); }
+      });
     });
 
     // ---------------- conversa
@@ -650,15 +777,26 @@
           }
           dadosLista = { tipo: "DIRETA", nome: c.nome, outro_id: outro ? outro.id : 0 };
         } else {
-          cabSub.textContent = (c.tipo === "CANAL" ? "Canal · " : "Grupo · ") + c.membros.length + " participante(s)" +
+          cabSub.textContent = "Grupo · " + c.membros.length + " participante(s)" +
             (c.acesso === "SUPERVISAO" ? " · supervisão" : "");
+          dadosLista = { tipo: "GRUPO", nome: c.nome, foto: c.foto };
         }
-        if (!cabAv.firstChild) cabAv.appendChild(avatarConversa(dadosLista, "chat-av"));
+        var ehGrupo = c.tipo === "GRUPO";   // cabeçalho do grupo clicável: abre os participantes
+        [cabAv, cabTxt].forEach(function (alvo) {
+          alvo.classList.toggle("chat-cab-clicavel", ehGrupo);
+          if (ehGrupo) { alvo.setAttribute("role", "button"); alvo.tabIndex = alvo === cabTxt ? 0 : -1; alvo.title = "Ver participantes"; }
+          else { alvo.removeAttribute("role"); alvo.removeAttribute("tabindex"); alvo.removeAttribute("title"); }
+        });
+        var chaveAv = c.tipo + "|" + (c.foto || "");
+        if (!cabAv.firstChild || cabAv.dataset.chave !== chaveAv) {
+          cabAv.textContent = ""; cabAv.dataset.chave = chaveAv;
+          cabAv.appendChild(avatarConversa(dadosLista, "chat-av"));
+        }
         btEditarGrupo.hidden = !(ADMIN && c.tipo === "GRUPO");
         linhaEnvio.hidden = !c.pode_escrever; respEl.hidden = respEl.hidden || !c.pode_escrever;
         somenteLeitura.hidden = c.pode_escrever;
         somenteLeitura.textContent = c.acesso === "SUPERVISAO" ? "Supervisão do Admin: somente leitura (não marca como lida e fica registrada no log)."
-          : "Só o Admin escreve neste canal.";
+          : "Só o Admin escreve neste grupo.";
         var lista = d.mensagens;
         if (antes) { estado.msgs = lista.concat(estado.msgs); }
         else { estado.msgs = lista; }

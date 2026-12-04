@@ -1,0 +1,94 @@
+{# Alerta de retificação do Fiscal (04/12/2026). Banner de alto contraste para os outros setores (tarefa do Contábil,
+   ficha, painel do Contábil, Minhas tarefas) e formulário na etapa do Fechamento Fiscal. Sem script embutido (CSP):
+   ações em <details class="popover">. Precisa de _contexto_retif (app.py) no render_template. #}
+{% macro data_r(txt) -%}{{ txt[8:10] }}/{{ txt[5:7] }}/{{ txt[:4] }} {{ txt[11:16] }}{%- endmacro %}
+
+{% macro valores(r) -%}
+{% if r.valor_anterior is not none or r.valor_novo is not none %}<p class="retif-valores">
+  {% if r.valor_anterior is not none %}Antes: <strong>{{ reais_r(r.valor_anterior) }}</strong>{% endif %}
+  {% if r.valor_novo is not none %} · Retificado: <strong>{{ reais_r(r.valor_novo) }}</strong>{% endif %}
+  {% if r.diferenca is not none %} · Diferença: <strong>{{ '+' if r.diferenca > 0 }}{{ reais_r(r.diferenca) if r.diferenca >= 0 else '-' ~ reais_r(-r.diferenca) }}</strong>{% endif %}
+</p>{% endif %}
+{%- endmacro %}
+
+{% macro acao(r, nome, rotulo, volta) %}
+{% set fid = 'rt-' ~ r.id ~ '-' ~ nome %}
+<details class="popover"><summary class="botao {{ '' if nome == 'ciencia' else 'secundario' }} pequeno">{{ rotulo }}</summary>
+  <div class="caixa-suspensa"><form method="post" action="{{ url_for('retificacao_ciencia' if nome == 'ciencia' else 'retificacao_cancelar', rid=r.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="volta" value="{{ volta }}">
+    <label for="{{ fid }}">{{ 'Comentário para o Fiscal (opcional)' if nome == 'ciencia' else 'Motivo do cancelamento (obrigatório)' }}</label>
+    <textarea id="{{ fid }}" name="texto" rows="3" maxlength="1000" {% if nome != 'ciencia' %}required minlength="5"{% endif %}
+      placeholder="{{ 'ex.: provisão de ICMS ajustada no lote 123' if nome == 'ciencia' else 'ex.: sinalizado na empresa errada' }}"></textarea>
+    <p class="dica sem-margem">{{ 'Encerra o aviso para todos e avisa quem sinalizou (Chat).' if nome == 'ciencia' else 'Encerra o aviso e avisa o Contábil (Chat). Fica no histórico.' }}</p>
+    <button class="botao pequeno espaco-acima" type="submit">{{ rotulo }}</button>
+  </form></div>
+</details>
+{% endmacro %}
+
+{# banner grande: só as ABERTAS da lista #}
+{% macro banner(lista, volta='', com_empresa=True) %}
+{% set abertas = lista | selectattr('situacao', 'equalto', 'ABERTA') | list %}
+{% if abertas %}
+<section class="retif-alerta" id="retificacoes" role="alert" aria-labelledby="retif-titulo">
+  <h2 id="retif-titulo" class="retif-titulo"><span class="retif-icone" aria-hidden="true">⚠</span>
+    {{ 'Retificação do Fiscal' if abertas | length == 1 else abertas | length ~ ' retificações do Fiscal' }} aguardando ciência do Contábil</h2>
+  {% for r in abertas %}
+  <article class="retif-item" id="retif-{{ r.id }}">
+    <p class="retif-linha"><span class="retif-tributo">{{ r.tributo_rotulo }}</span>
+      <strong class="retif-comp">competência {{ r.comp_br }}</strong>
+      {% if com_empresa %}<a class="retif-empresa" href="{{ url_for('empresa_ficha', cnpj=r.empresa) }}#retificacoes">{{ r.empresa_rotulo }}</a>{% endif %}</p>
+    <p class="retif-descricao">{{ r.descricao }}</p>
+    {{ valores(r) }}
+    <p class="retif-meta">{{ r.etapa_nome }} · sinalizado por {{ r.sinalizada_por | pessoa }} em {{ data_r(r.sinalizada_em) }} · ciência com <strong>{{ r.com_quem }}</strong></p>
+    {% set c, k = pode_ciencia_r(r), pode_cancelar_r(r) %}
+    {% if c or k %}<div class="retif-acoes">
+      {% if c %}{{ acao(r, 'ciencia', 'Ciente – contabilidade conferida', volta) }}{% endif %}
+      {% if k %}{{ acao(r, 'cancelar', 'Cancelar (sinalizado por engano)', volta) }}{% endif %}
+    </div>{% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+{% endmacro %}
+
+{# histórico (ficha): todas, encerradas recolhidas #}
+{% macro historico(lista) %}
+{% set encerradas = lista | rejectattr('situacao', 'equalto', 'ABERTA') | list %}
+{% if encerradas %}
+<details class="bloco retif-historico"><summary><h2 class="inline">Retificações do Fiscal encerradas <small>{{ encerradas | length }}</small></h2></summary>
+  <ul class="lista-simples">{% for r in encerradas %}
+    <li><span class="etq retif-selo retif-{{ r.situacao }}">{{ r.situacao_rotulo }}</span> <strong>{{ r.tributo_rotulo }} {{ r.comp_br }}</strong> – {{ r.descricao }}
+      <span class="dica">· sinalizado por {{ r.sinalizada_por | pessoa }} em {{ data_r(r.sinalizada_em) }} · {{ 'ciência' if r.situacao == 'CIENTE' else 'cancelada' }} por {{ r.encerrada_por | pessoa }} em {{ data_r(r.encerrada_em) }}{% if r.comentario %}: <em>{{ r.comentario }}</em>{% endif %}</span>
+      <details class="pend-historico"><summary class="dica">Histórico</summary><ol>
+        {% for ev in retif_eventos(r.id) %}<li><span class="dica">{{ ev.data_hora | data_br }}</span> <strong>{{ ev.usuario | pessoa }}</strong> · {{ acoes_ev_r[ev.acao] }}{% if ev.texto %}: <em>{{ ev.texto }}</em>{% endif %}</li>{% endfor %}
+      </ol></details></li>
+  {% endfor %}</ul>
+</details>
+{% endif %}
+{% endmacro %}
+
+{# selo na linha da etapa do Fechamento Fiscal (última retificação sinalizada nela) #}
+{% macro selo_etapa(r) -%}
+{% if r %}<span class="etq retif-selo retif-{{ r.situacao }}" title="{{ r.tributo_rotulo }} {{ r.comp_br }}: {{ r.descricao }}">{{ 'Retificação – aguardando Contábil' if r.situacao == 'ABERTA' else ('Retificação – Contábil ciente' if r.situacao == 'CIENTE' else 'Retificação cancelada') }}</span>{% endif %}
+{%- endmacro %}
+
+{# formulário "Houve retificação" na etapa do Fechamento Fiscal #}
+{% macro form_sinalizar(t, e, comps) %}
+<details class="popover popover-pend"><summary class="botao-icone-linha botao-retificacao" title="Houve retificação de {{ tributos_r[e.retificacao] }}: avisar o Contábil">Houve retificação</summary>
+  <div class="caixa-suspensa"><form method="post" action="{{ url_for('tarefa_retificacao', tid=t.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="etapa_id" value="{{ e.id }}">
+    {% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
+    <div class="grade-form">
+      <div><label for="rt-trib-{{ e.id }}">Tributo</label>
+        <select id="rt-trib-{{ e.id }}" name="tributo">{% for k, v in tributos_r.items() %}<option value="{{ k }}" {{ 'selected' if k == e.retificacao }}>{{ v }}</option>{% endfor %}</select></div>
+      <div><label for="rt-comp-{{ e.id }}">Competência retificada</label>
+        <select id="rt-comp-{{ e.id }}" name="competencia">{% for c in comps %}<option value="{{ c }}">{{ c[5:7] }}/{{ c[:4] }}</option>{% endfor %}</select></div>
+      <div class="largo"><label for="rt-desc-{{ e.id }}">O que foi retificado? (obrigatório)</label>
+        <textarea id="rt-desc-{{ e.id }}" name="descricao" rows="3" required minlength="10" maxlength="1000" placeholder="ex.: EFD retificada: inclusão de 3 notas de entrada; ICMS a recolher mudou"></textarea></div>
+      <div><label for="rt-ant-{{ e.id }}">Valor anterior do imposto (opcional)</label><input type="text" id="rt-ant-{{ e.id }}" name="valor_anterior" inputmode="decimal" maxlength="20" placeholder="0,00"></div>
+      <div><label for="rt-novo-{{ e.id }}">Valor retificado (opcional)</label><input type="text" id="rt-novo-{{ e.id }}" name="valor_novo" inputmode="decimal" maxlength="20" placeholder="0,00"></div>
+    </div>
+    <p class="dica sem-margem">Aparece em destaque na tarefa do Contábil e na ficha da empresa; avisa o responsável do Contábil (sino e Chat) até ele dar ciência. Não trava etapas.</p>
+    <button class="botao pequeno espaco-acima" type="submit">Avisar o Contábil</button>
+  </form></div></details>
+{% endmacro %}

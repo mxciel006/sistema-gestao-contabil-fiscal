@@ -116,7 +116,7 @@ def test_permissao_aviso_nao_se_aplica_revisao_opcional_e_gargalos(ctx):
     beta = tarefa_de(app, BETA, RP)
     ets = etapas_de(app, beta["id"])
     html = rob.get(f"/tarefas/{beta['id']}").get_data(as_text=True)
-    assert "aguardando Fiscal" in html and "0 de 15" in html                         # Lançamento de NF em aberto
+    assert "Fiscal em andamento" in html and "0 de 15" in html                         # Lançamento de NF em aberto
     # colega do setor não vê nem mexe na empresa que não é dele (tela, painel e rota)
     assert bia.get(f"/tarefas/{beta['id']}").status_code == 403
     tok = csrf(bia, "/tarefas")

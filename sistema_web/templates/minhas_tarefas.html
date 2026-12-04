@@ -3,6 +3,7 @@
 {% block titulo %}Minhas tarefas{% endblock %}
 {% block conteudo %}
 {% from "_pendencias_fiscal.html" import resumo with context %}
+{% import "_retificacoes.html" as rt with context %}
 <div class="titulo-linha">
   <h1>Minhas tarefas</h1>
   {% if usuario.departamento %}<a class="botao secundario pequeno" href="{{ url_for('tarefas_setor', dep=usuario.departamento) }}">Tarefas do setor</a>{% endif %}
@@ -23,6 +24,7 @@
   {% endfor %}
 </div>
 
+{{ rt.banner(retif_l, request.full_path.rstrip('?')) }}
 {{ resumo(pend_minhas, 'Pendências Contábil × Fiscal com você') }}
 
 {% if todas %}

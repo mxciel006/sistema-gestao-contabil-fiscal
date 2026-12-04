@@ -27,6 +27,8 @@ def test_texto_do_modelo_com_bancos():
         {"nome": "Importação de extrato", "aguarda": None, "bancos": 1},
         {"nome": "Regera Fiscal", "aguarda": "FISCAL"},
         {"nome": "Xy", "aguarda": "FISCAL", "bancos": 1}]
+    assert etapas.ler_texto("Provisiona ICMS [Pede Fiscal]") == [
+        {"nome": "Provisiona ICMS", "aguarda": None, "pede_fiscal": 1}]
     with pytest.raises(etapas.ErroEtapa):
         etapas.ler_texto("Etapa [Banco]")
 

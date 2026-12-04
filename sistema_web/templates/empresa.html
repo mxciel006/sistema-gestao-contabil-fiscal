@@ -3,10 +3,12 @@
 {% block conteudo %}
 {% from "_pendencias_fiscal.html" import bloco as bloco_pend with context %}
 {% import "_bancos_extrato.html" as bx with context %}
+{% import "_retificacoes.html" as rt with context %}
 <div class="titulo-linha">
   <h1>{{ e.apelido or e.nome }} {% if e.filial %}<span class="etq">filial</span>{% endif %}{% if not e.ativa %} <span class="etq etq-LOGIN_FALHA">desativada</span>{% endif %}</h1>
   <a class="botao secundario pequeno" href="{{ retorno(url_for('empresas_lista')) }}">{{ '← Voltar à lista filtrada' if request.args.de else '← Voltar às empresas' }}</a>
 </div>
+{{ rt.banner(retif_l, request.full_path.rstrip('?'), com_empresa=False) }}
 {% if not e.ativa %}
 <div class="msg msg-aviso" id="situacao">
   <strong>Empresa desativada</strong>{% if e.desativada_em %} em {{ e.desativada_em | data_br }}{% endif %}{% if e.desativada_por %} por {{ e.desativada_por | pessoa }}{% endif %}.
@@ -90,6 +92,8 @@
 {% endif %}
 
 {% if pend_ficha %}{{ bloco_pend(pend_ficha, 'Pendências Contábil × Fiscal', 'pendencias-fiscal', 'empresa', com_empresa=False) }}{% endif %}
+{{ rt.historico(retif_l) }}
+{% if lucros_lotes %}{% include "_lucros_ficha.html" %}{% endif %}
 
 {% if ve_bancos %}
 <section class="bloco" id="bancos">

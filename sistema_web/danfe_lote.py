@@ -21,7 +21,7 @@ import threading
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 MAX_TOTAL = 30 * 1024 * 1024          # soma do que é enviado (XMLs e .zip)
 MAX_ENVIADOS = 300                    # arquivos escolhidos na tela
@@ -246,8 +246,11 @@ def disponivel() -> bool:
         return False
 
 
-def gerar(analise: dict, formato: str, agora: Optional[dt.datetime] = None) -> Tuple[bytes, str, str, int]:
-    """Gera o lote: (conteudo, nome do arquivo, mimetype, notas que falharam na geração)."""
+def gerar(analise: dict, formato: str, agora: Optional[dt.datetime] = None,
+          executar: Optional[Callable] = None) -> Tuple[bytes, str, str, int]:
+    """Gera o lote: (conteudo, nome do arquivo, mimetype, notas que falharam na geração).
+    `executar(funcao, *args)` roda a montagem dos PDFs fora do processo do servidor (trabalhos.Trabalhos.executar,
+    03/12/2026); sem ele, roda aqui. A trava "um lote por vez" fica sempre neste processo."""
     if formato not in {"zip", "pdf"}:
         raise ErroDanfe("Formato inválido.")
     if not analise["notas"]:
@@ -257,20 +260,33 @@ def gerar(analise: dict, formato: str, agora: Optional[dt.datetime] = None) -> T
     if not _ocupado.acquire(blocking=False):
         raise ErroDanfe("Outro lote de DANFE está sendo gerado agora. Tente de novo em instantes.")
     try:
-        gerados: List[Tuple[dict, bytes]] = []
-        falhas: List[dict] = []
-        for nota in analise["notas"]:
-            try:
-                gerados.append((nota, _pdf(nota)))
-            except Exception:   # a biblioteca pode não aceitar um XML fora do padrão: a nota sai no relatório
-                _log.exception("DANFE não gerado: %s", nota["chave"])
-                falhas.append({"arquivo": nota["arquivo"], "chave": nota["chave"],
-                               "motivo": "A biblioteca não conseguiu montar o DANFE deste XML."})
+        resultado = (executar or _chamar)(montar, analise, formato, agora or dt.datetime.now())
     finally:
         _ocupado.release()
-    if not gerados:
+    if resultado is None:
         raise ErroDanfe("Nenhum DANFE pôde ser gerado a partir dos XMLs enviados.")
-    carimbo = (agora or dt.datetime.now()).strftime("%Y%m%d-%H%M")
+    return resultado
+
+
+def _chamar(funcao: Callable, *args):
+    return funcao(*args)
+
+
+def montar(analise: dict, formato: str, agora: dt.datetime) -> Optional[Tuple[bytes, str, str, int]]:
+    """Monta os PDFs e o arquivo final (pode rodar em outro processo: só recebe e devolve dados simples).
+    None = nenhuma nota gerada."""
+    gerados: List[Tuple[dict, bytes]] = []
+    falhas: List[dict] = []
+    for nota in analise["notas"]:
+        try:
+            gerados.append((nota, _pdf(nota)))
+        except Exception:   # a biblioteca pode não aceitar um XML fora do padrão: a nota sai no relatório
+            _log.exception("DANFE não gerado: %s", nota["chave"])
+            falhas.append({"arquivo": nota["arquivo"], "chave": nota["chave"],
+                           "motivo": "A biblioteca não conseguiu montar o DANFE deste XML."})
+    if not gerados:
+        return None
+    carimbo = agora.strftime("%Y%m%d-%H%M")
     base = f"DANFEs_{len(gerados)}_notas_{carimbo}"
     if formato == "pdf":
         from pypdf import PdfReader, PdfWriter

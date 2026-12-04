@@ -4,10 +4,12 @@
 {% block titulo %}Dep. {{ dep.nome }}{% endblock %}
 {% block conteudo %}
 {% from "_pendencias_fiscal.html" import resumo with context %}
+{% import "_retificacoes.html" as rt with context %}
 <div class="titulo-dep cor-{{ dep.cor }}">
   {{ icone(dep.icone, 'ic ic-dep') }}
   <h1>Dep. {{ dep.nome }}</h1>
 </div>
+{{ rt.banner(retif_l, request.full_path.rstrip('?')) }}
 {% if esteira %}{% set i = esteira.ind %}
 <section class="bloco">
   <div class="titulo-linha"><h2>{{ 'Minhas empresas' if esteira.so_minhas else 'Tarefas das empresas' }} <small>competência {{ esteira.comp_br }}</small></h2>

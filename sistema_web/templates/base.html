@@ -37,6 +37,10 @@
       {{ icone('tarefa') }}<span>Minhas tarefas</span></a>
     <a class="item {{ 'ativo' if request.endpoint == 'agenda_tela' }}" href="{{ url_for('agenda_tela') }}">
       {{ icone('calendario') }}<span>Agenda de vencimentos</span></a>
+    {% if admin %}
+    <a class="item {{ 'ativo' if request.endpoint == 'analise_tela' }}" href="{{ url_for('analise_tela') }}">
+      {{ icone('grafico') }}<span>Análise</span></a>
+    {% endif %}
     <a class="item item-chat {{ 'ativo' if request.endpoint == 'chat_tela' }}" href="{{ url_for('chat_tela') }}" data-chat-menu>
       {{ icone('lista') }}<span>Chat</span><span class="badge-menu" data-chat-badge hidden></span></a>
     {% for d in deps_menu %}

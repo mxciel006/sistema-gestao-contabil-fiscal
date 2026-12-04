@@ -35,6 +35,8 @@ _carregar_env(PASTA_APP / ".env")
 # pasta de backup automático (ex.: um compartilhamento de rede); vazio = backup desativado
 DESTINO_BACKUP = os.environ.get("SGCF_BACKUP_DESTINO", "").strip()
 NOME_REDE = os.environ.get("SGCF_NOME_REDE", "").strip()   # nome do servidor na rede, se houver (só para a mensagem)
+# processos para DANFE, Word/Excel do Confronto e Excel dos Cálculos (ver sistema_web/trabalhos.py)
+PROCESSOS_TRABALHOS = 2
 
 
 def _porta_livre(host: str, porta: int) -> bool:
@@ -80,7 +82,8 @@ def main(argv=None) -> int:
         print(f"A porta {a.porta} já está em uso: o sistema provavelmente já está aberto em outra janela.")
         return 1
     destino_backup = None if a.backup.strip().lower() == "nenhum" else Path(a.backup)
-    app = criar_app(pasta_dados=a.dados, pasta_base=a.base, destino_backup=destino_backup)
+    app = criar_app(pasta_dados=a.dados, pasta_base=a.base, destino_backup=destino_backup,
+                    trabalhos_processos=PROCESSOS_TRABALHOS)
     execucoes_srv = app.extensions["execucoes"]
     backup_srv = app.extensions["backup"]
     _configurar_log(app.config["PASTA_DADOS"] / "logs")
@@ -107,6 +110,8 @@ def main(argv=None) -> int:
     print("=" * 70)
     sys.stdout.flush()
     backup_srv.iniciar_agendamento()
+    trabalhos_srv = app.extensions["trabalhos"]
+    trabalhos_srv.aquecer()   # processos dos lotes pesados (DANFE, Confronto, Excel) já prontos no 1º uso
     try:
         serve(app, host=a.host, port=a.porta, threads=8, ident=None)
     except OSError as exc:
@@ -116,6 +121,7 @@ def main(argv=None) -> int:
     finally:
         backup_srv.parar()
         execucoes_srv.desligar()
+        trabalhos_srv.desligar()
     return 0
 
 

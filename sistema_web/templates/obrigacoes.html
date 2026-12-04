@@ -85,6 +85,14 @@
       {% if dep != 'CONTABIL' %}
       <label class="opcao largo"><input type="checkbox" name="libera_setores" value="1" {{ 'checked' if f.libera_setores }}> Concluída, libera os outros setores da empresa na competência (ex.: Lançamento de NF, fechamento da folha)</label>
       {% endif %}
+      {% if dep == 'FISCAL' %}
+      <div class="largo"><label for="retificacao">Alerta de retificação (botão "Houve retificação" na etapa do Fechamento Fiscal)</label>
+        <select id="retificacao" name="retificacao">
+          <option value="">— sem alerta —</option>
+          <option value="ICMS" {{ 'selected' if f.retificacao == 'ICMS' }}>ICMS</option>
+          <option value="PIS_COFINS" {{ 'selected' if f.retificacao == 'PIS_COFINS' }}>PIS/COFINS</option>
+        </select></div>
+      {% endif %}
       {% if dep != 'FISCAL' %}
       <label class="opcao largo"><input type="checkbox" name="aguarda_fiscal" value="1" {{ 'checked' if f.aguarda_fiscal }}> Aguarda a liberação do Fiscal</label>
       {% endif %}

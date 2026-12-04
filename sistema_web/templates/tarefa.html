@@ -26,11 +26,14 @@
 {% block conteudo %}
 {% from "_pendencias_fiscal.html" import bloco as bloco_pend, na_etapa, data_curta with context %}
 {% from "_bancos_extrato.html" import na_etapa as bancos_na_etapa with context %}
+{% import "_retificacoes.html" as rt with context %}
+{% from "_lucros_etapa.html" import na_etapa as lucros_na_etapa with context %}
 <div class="titulo-linha">
-  <h1>{{ t.obrigacao }} <small>{{ comp_br(t.competencia) }}</small>{% if pops_etapa.get(norm(t.obrigacao)) %} <a class="dica" href="{{ url_for('pop_ver', pid=pops_etapa[norm(t.obrigacao)]) }}" target="_blank" rel="noopener">Como fazer ↗</a>{% endif %}</h1>
+  <h1>{{ t.obrigacao }} <small>{{ comp_br(t.competencia) }}</small>{% if pops_etapa.get(norm(t.obrigacao)) %} <a class="dica" href="{{ url_for('pop_ver', pid=pops_etapa[norm(t.obrigacao)]) }}" target="_blank" rel="noopener">Como fazer{% if pops_etapa[norm(t.obrigacao)] in pops_rascunhos %} · Rascunho{% endif %} ↗</a>{% endif %}</h1>
   {% set _volta = retorno('') %}{% if _volta %}<a class="botao secundario pequeno" href="{{ _volta }}">← Voltar à lista</a>{% endif %}
   <a class="botao secundario pequeno" href="{{ url_for('tarefas_setor', dep=t.departamento, competencia=t.competencia) }}">Tarefas do setor</a>
 </div>
+{{ rt.banner(retif_l, request.full_path.rstrip('?'), com_empresa=False) }}
 <div class="cartoes">
   <div class="cartao"><div class="rotulo">Empresa</div>
     <div><a href="{{ url_for('empresa_ficha', cnpj=t.empresa) }}"><strong>{{ t.apelido or t.empresa_nome }}</strong></a></div>
@@ -77,7 +80,12 @@
   {% for e in etapas_l %}
     <li class="etapa etapa-{{ e.situacao }}{{ ' etapa-proxima' if e.proxima }}" id="etapa-{{ e.id }}">
       <span class="etapa-num">{{ '✓' if e.situacao == 'CONCLUIDA' else ('–' if e.situacao == 'NAO_SE_APLICA' else e.ordem) }}</span>
-      <div class="etapa-corpo"><span class="etapa-nome"{% if e.proxima %} id="proxima-etapa" tabindex="-1"{% endif %}>{{ e.nome }}</span>{% if pops_etapa.get(norm(e.nome)) %} <a class="dica" href="{{ url_for('pop_ver', pid=pops_etapa[norm(e.nome)]) }}" target="_blank" rel="noopener">Como fazer ↗</a>{% endif %}
+      <div class="etapa-corpo"><span class="etapa-nome"{% if e.proxima %} id="proxima-etapa" tabindex="-1"{% endif %}>{{ e.nome }}</span>{% if pops_etapa.get(norm(e.nome)) %} <a class="dica" href="{{ url_for('pop_ver', pid=pops_etapa[norm(e.nome)]) }}" target="_blank" rel="noopener">Como fazer{% if pops_etapa[norm(e.nome)] in pops_rascunhos %} · Rascunho{% endif %} ↗</a>{% endif %}
+        {% set ult = pend_ultimas.get(e.id) %}
+        {% if pend_abertas.get(e.id) %} <span class="etq pend-selo pend-ABERTA" title="Pedido ao Fiscal aberto: a etapa fica travada até ele concluir ou recusar">aguardando Fiscal</span>
+        {%- elif ult and ult.situacao == 'LIBERADA' %} <span class="etq pend-selo pend-LIBERADA" title="O Fiscal concluiu o pedido em {{ data_curta(ult.resolvida_em) }}">Concluído pelo Fiscal</span>
+        {%- elif ult and ult.situacao == 'RECUSADA' and e.situacao == 'PENDENTE' %} <span class="etq pend-selo pend-RECUSADA" title="Motivo: {{ ult.resposta }}">Recusado pelo Fiscal</span>
+        {%- elif t.departamento == 'CONTABIL' and e.pede_fiscal and e.situacao == 'PENDENTE' %} <span class="etq pend-selo pend-ANTES" title="Etapa que depende do Fiscal; ainda sem pedido. Use 'Aguardando Fiscal' para pedir a ação e travar a etapa">depende do Fiscal</span>{% endif %}
         {% if e.a_confirmar %} <span class="etq st-t-CONFIRMAR" title="Prazo a confirmar (⚠ da planilha){{ ': ' ~ e.nota if e.nota }}">⚠</span>{% endif %}
         {% if e.proxima %} <span class="etq st-aberto">próxima</span>{% endif %}
         {% if e.prazo or e.vencimento %}
@@ -87,10 +95,14 @@
           {% if e.atrasada %}<span class="texto-erro">Atrasada</span>{% elif e.situacao == 'PENDENTE' and e.dias is not none %}<span class="dica">{{ 'Hoje' if e.dias == 0 else 'Em ' ~ e.dias ~ 'd' }}</span>{% endif %}
         </div>
         {% endif %}
-        {% if e.aguardando %} <span class="etq st-divergente" title="O setor ainda não liberou a empresa nesta competência; dá para adiantar">aguardando {{ setores_e[e.aguarda] }}</span>{% endif %}
+        {% if e.aguardando %}{% if e.aguarda == 'FISCAL' %} <span class="etq" title="O Fechamento Fiscal da empresa ainda não liberou o Contábil nesta competência (aviso automático; dá para adiantar)">Fiscal em andamento</span>
+        {%- else %} <span class="etq st-divergente" title="O setor ainda não liberou a empresa nesta competência; dá para adiantar">aguardando {{ setores_e[e.aguarda] }}</span>{% endif %}{% endif %}
+        {% if t.departamento == 'FISCAL' %}{{ rt.selo_etapa(retif_etapa.get(e.id)) }}{% endif %}
         {% if e.situacao != 'PENDENTE' %}<div class="dica sem-margem">{{ situacoes_e[e.situacao] }}{% if e.por %} · {{ e.por | pessoa }}{% endif %}{% if e.em %} · {{ e.em | data_br }}{% endif %}{% if e.obs %} · {{ e.obs }}{% endif %}</div>{% endif %}
         {% if pend_abertas.get(e.id) %}{{ na_etapa(pend_abertas[e.id]) }}
         {% elif pend_ultimas.get(e.id) %}{% set u = pend_ultimas[e.id] %}<p class="dica sem-margem">Última pendência com o Fiscal: {{ {'LIBERADA': 'liberada', 'RECUSADA': 'recusada', 'CANCELADA': 'cancelada'}[u.situacao] }} por {{ u.resolvida_por | pessoa }} em {{ data_curta(u.resolvida_em) }}{% if u.resposta %} · <em>{{ u.resposta }}</em>{% endif %}</p>{% endif %}
+        {% if t.departamento == 'FISCAL' and e.retificacao and pode_sinalizar %}<div class="retif-na-etapa">{{ rt.form_sinalizar(t, e, comps_retif) }}</div>{% endif %}
+        {% if e.lucros and t.departamento == 'CONTABIL' %}{{ lucros_na_etapa(t, e, lucros_e, lucros_faltam) }}{% endif %}
         {% if e.bancos and bancos_e.get(e.id) %}{{ bancos_na_etapa(t, e, bancos_e[e.id], pode_etapas, pode_bancos, bancos_sug) }}{% endif %}
         {{ lista_comprov(comprov.get(e.id)) }}
       </div>
@@ -98,7 +110,7 @@
         <details class="popover"><summary class="botao-icone-linha" title="Anexar comprovante" aria-label="Anexar comprovante">{{ icone('comprovante') }}{% if comprov.get(e.id) %}<small>{{ comprov[e.id] | rejectattr('expirado_em') | list | length }}</small>{% endif %}</summary>
           <div class="caixa-suspensa">{{ form_comprov(e.id) }}</div></details>
         {% if e.situacao == 'PENDENTE' and not pend_abertas.get(e.id) %}
-        {% if t.departamento == 'CONTABIL' %}<details class="popover popover-pend"><summary class="botao-icone-linha botao-aguarda-fiscal" title="Aguardando Fiscal: pedir uma ação ao Fiscal e travar a etapa">Aguardando Fiscal</summary>
+        {% if t.departamento == 'CONTABIL' and e.pede_fiscal %}<details class="popover popover-pend"><summary class="botao-icone-linha botao-aguarda-fiscal" title="Aguardando Fiscal: pedir uma ação ao Fiscal e travar a etapa">Aguardando Fiscal</summary>
           <div class="caixa-suspensa"><form method="post" action="{{ url_for('tarefa_aguardar_fiscal', tid=t.id) }}">
             <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="etapa_id" value="{{ e.id }}">
             {% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
@@ -109,6 +121,7 @@
           </form></div></details>{% endif %}
         {% set lb = bancos_e.get(e.id) if e.bancos else none %}
         {% if lb and lb.pendentes %}<span class="dica sem-margem faltam-bancos" title="Falta: {{ lb.nomes_pendentes | join(', ') }}">faltam {{ lb.pendentes }} banco{{ 's' if lb.pendentes > 1 }}</span>
+        {% elif e.lucros and t.departamento == 'CONTABIL' and lucros_faltam %}<span class="dica sem-margem faltam-bancos" title="Falta marcar a importação: {{ lucros_faltam | join('; ') }}">falta importar no ERP</span>
         {% else %}<form method="post" action="{{ url_for('tarefa_etapa', tid=t.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if request.args.de %}<input type="hidden" name="de" value="{{ request.args.de }}">{% endif %}
           <input type="hidden" name="etapa_id" value="{{ e.id }}"><input type="hidden" name="acao" value="CONCLUIR">
           <button class="botao {{ '' if e.proxima else 'secundario' }} pequeno" type="submit">Concluir</button></form>{% endif %}

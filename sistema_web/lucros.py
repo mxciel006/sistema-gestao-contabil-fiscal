@@ -396,6 +396,14 @@ def salvar(con: sqlite3.Connection, d: Dict, quem: str, agora: Optional[dt.datet
                           (d["empresa"], d["competencia"], d["data_pagamento"], str(d["total"]),
                            json.dumps({k: v for k, v in d.items() if k != "anterior"}, ensure_ascii=False),
                            txt, reinf, agora_txt, quem))
+        did = cur.lastrowid
+        _evento(con, did, d["empresa"], quem, "EXPORTOU", f"{comp_br(d['competencia'])} · {reais(d['total'])}"
+                + ("" if reinf else " · sem CSV da Reinf"), agora_txt)
+        # reexportação (04/12/2026): o lote anterior da competência ainda sem nenhuma importação é descartado
+        for r in con.execute("SELECT id FROM distribuicoes_lucros WHERE empresa = ? AND competencia = ? AND id <> ? "
+                             "AND descartada_em IS NULL AND lanctos_importado_em IS NULL AND reinf_importado_em IS NULL",
+                             (d["empresa"], d["competencia"], did)).fetchall():
+            _descartar(con, r["id"], d["empresa"], f"substituído pelo lote nº {did}", quem, agora_txt)
         atual = contas_padrao(con, d["empresa"])
         primeiro = d["socios"][0]
         con.execute("INSERT INTO lucros_contas (empresa, conta_lucros_acumulados, conta_lucros_pagar, conta_banco, "
@@ -415,7 +423,7 @@ def salvar(con: sqlite3.Connection, d: Dict, quem: str, agora: Optional[dt.datet
     except Exception:
         con.execute("ROLLBACK")
         raise
-    return cur.lastrowid
+    return did
 
 
 def distribuicao(con: sqlite3.Connection, did: int):
@@ -424,5 +432,143 @@ def distribuicao(con: sqlite3.Connection, did: int):
         return None
     d = json.loads(r["dados"])
     d.update(id=r["id"], criado_em=r["criado_em"], criado_por=r["criado_por"], lanctos=r["lanctos"],
-             reinf=r["reinf"])
+             reinf=r["reinf"], **{k: r[k] for k in _CAMPOS_IMPORT})
+    d["empresa_nome"] = d.get("empresa_nome") or _nome_empresa(con, r["empresa"])
+    d["situacao"] = situacao_lote(r)
     return d
+
+
+# ------------------------------------------------------------------------- importação no ERP (04/12/2026)
+# Pedido do usuário: ligar a distribuição à etapa "Reinf / Distribuição de Lucros" (marca [Lucros]), registrar quando
+# o lanctos.txt foi importado na Contabilidade e o CSV da Reinf no Escrita Fiscal (quem/quando; desfazer fica no
+# histórico somente-inclusão) e listar os lotes na ficha da empresa. O envio é manual, por arquivo: a API do ERP
+# está em espera (respostas da fornecedor do ERP), então nada é enviado sozinho.
+_CAMPOS_IMPORT = ("lanctos_importado_em", "lanctos_importado_por", "reinf_importado_em", "reinf_importado_por",
+                  "descartada_em", "descartada_por", "motivo_descarte")
+ACOES_EV = {"EXPORTOU": "Exportou", "LANCTOS_IMPORTADO": "Lançamentos importados na Contabilidade",
+            "LANCTOS_DESFEITO": "Desfez: lançamentos importados", "REINF_IMPORTADA": "Reinf importada no Escrita Fiscal",
+            "REINF_DESFEITA": "Desfez: Reinf importada", "DESCARTOU": "Descartou o lote"}
+SITUACOES_LOTE = {"DESCARTADA": "Descartado", "IMPORTADA": "Importado no ERP", "PARCIAL": "Importação parcial",
+                  "PENDENTE": "Falta importar"}
+
+
+def _nome_empresa(con, cnpj: str) -> str:
+    e = con.execute("SELECT nome, apelido FROM empresas WHERE cnpj = ?", (cnpj,)).fetchone()
+    return (e["apelido"] or e["nome"]) if e else cnpj
+
+
+def situacao_lote(r) -> str:
+    if r["descartada_em"]:
+        return "DESCARTADA"
+    falta = [not r["lanctos_importado_em"], bool(r["reinf"]) and not r["reinf_importado_em"]]
+    if not any(falta):
+        return "IMPORTADA"
+    return "PARCIAL" if r["lanctos_importado_em"] or r["reinf_importado_em"] else "PENDENTE"
+
+
+def _evento(con, did: int, empresa: str, quem: str, acao: str, detalhe: str, agora_txt: str) -> None:
+    con.execute("INSERT INTO distribuicao_lucros_eventos (distribuicao_id, empresa, data_hora, usuario, acao, detalhe) "
+                "VALUES (?, ?, ?, ?, ?, ?)", (did, empresa, agora_txt, quem, acao, detalhe or None))
+
+
+def _descartar(con, did: int, empresa: str, motivo: str, quem: str, agora_txt: str) -> None:
+    con.execute("UPDATE distribuicoes_lucros SET descartada_em = ?, descartada_por = ?, motivo_descarte = ? "
+                "WHERE id = ? AND descartada_em IS NULL", (agora_txt, quem, motivo, did))
+    _evento(con, did, empresa, quem, "DESCARTOU", motivo, agora_txt)
+
+
+def _lote(con, did: int):
+    r = con.execute("SELECT * FROM distribuicoes_lucros WHERE id = ?", (did,)).fetchone()
+    if r is None:
+        raise ErroLucros("Distribuição não encontrada.")
+    if r["descartada_em"]:
+        raise ErroLucros("Este lote foi descartado: não muda mais.")
+    return r
+
+
+def marcar_importacao(con: sqlite3.Connection, did: int, acao: str, quem: str,
+                      agora: Optional[dt.datetime] = None) -> str:
+    """acao: LANCTOS / REINF (marca) ou DESFAZER_LANCTOS / DESFAZER_REINF. Transação de quem chama."""
+    r = _lote(con, did)
+    alvo = acao.replace("DESFAZER_", "")
+    if alvo not in ("LANCTOS", "REINF"):
+        raise ErroLucros("Ação inválida.")
+    if alvo == "REINF" and not r["reinf"]:
+        raise ErroLucros("Este lote não tem CSV da Reinf (todos os sócios com IRRF).")
+    col = "lanctos" if alvo == "LANCTOS" else "reinf"
+    desfazer = acao.startswith("DESFAZER_")
+    if bool(r[f"{col}_importado_em"]) != desfazer:
+        raise ErroLucros("Já está assim. Recarregue a página.")
+    agora_txt = db.agora_txt(agora)
+    con.execute(f"UPDATE distribuicoes_lucros SET {col}_importado_em = ?, {col}_importado_por = ? WHERE id = ?",
+                (None if desfazer else agora_txt, None if desfazer else quem, did))
+    ev = {("LANCTOS", False): "LANCTOS_IMPORTADO", ("LANCTOS", True): "LANCTOS_DESFEITO",
+          ("REINF", False): "REINF_IMPORTADA", ("REINF", True): "REINF_DESFEITA"}[(alvo, desfazer)]
+    _evento(con, did, r["empresa"], quem, ev, None, agora_txt)
+    return ACOES_EV[ev] + "."
+
+
+def descartar(con: sqlite3.Connection, did: int, motivo: str, quem: str, agora: Optional[dt.datetime] = None) -> None:
+    r = _lote(con, did)
+    motivo = " ".join((motivo or "").split())[:300]
+    if len(motivo) < 5:
+        raise ErroLucros("Informe o motivo do descarte.")
+    if r["lanctos_importado_em"] or r["reinf_importado_em"]:
+        raise ErroLucros("Há importação marcada neste lote: desfaça a marcação antes (e estorne no ERP, se for o "
+                         "caso).")
+    _descartar(con, did, r["empresa"], motivo, quem, db.agora_txt(agora))
+
+
+def lotes(con: sqlite3.Connection, empresa: str, competencia: Optional[str] = None) -> List[Dict]:
+    sql, args = ("SELECT id, empresa, competencia, data_pagamento, total, criado_em, criado_por, reinf IS NOT NULL "
+                 "tem_reinf, " + ", ".join(_CAMPOS_IMPORT) + " FROM distribuicoes_lucros WHERE empresa = ?"), [empresa]
+    if competencia:
+        sql += " AND competencia = ?"
+        args.append(competencia)
+    saida = []
+    for r in con.execute(sql + " ORDER BY competencia DESC, id DESC", args):
+        d = dict(r)
+        d["reinf"] = r["tem_reinf"]
+        d["situacao"] = situacao_lote(d)
+        d["situacao_rotulo"] = SITUACOES_LOTE[d["situacao"]]
+        d["total_txt"] = reais(int(r["total"]))
+        saida.append(d)
+    return saida
+
+
+def pendencias_importacao(con: sqlite3.Connection, empresa: str, competencia: str) -> List[str]:
+    """O que falta importar no ERP nos lotes válidos da competência (vazio = pode concluir a etapa)."""
+    faltas = []
+    for d in lotes(con, empresa, competencia):
+        if d["situacao"] in ("DESCARTADA", "IMPORTADA"):
+            continue
+        f = (["lanctos.txt"] if not d["lanctos_importado_em"] else []) \
+            + (["Reinf"] if d["reinf"] and not d["reinf_importado_em"] else [])
+        faltas.append(f"lote nº {d['id']} ({' e '.join(f)})")
+    return faltas
+
+
+def eventos(con: sqlite3.Connection, did: int) -> list:
+    return con.execute("SELECT * FROM distribuicao_lucros_eventos WHERE distribuicao_id = ? ORDER BY id",
+                       (did,)).fetchall()
+
+
+def concluir_etapa_se_pronto(con: sqlite3.Connection, empresa: str, competencia: str, usuario,
+                             agora: Optional[dt.datetime] = None) -> str:
+    """Tudo importado: conclui a etapa [Lucros] pendente da tarefa aberta (se quem marcou pode mexer nas etapas)."""
+    from . import etapas, tarefas
+    if pendencias_importacao(con, empresa, competencia):
+        return ""
+    r = con.execute("SELECT te.id, te.tarefa_id FROM tarefa_etapas te JOIN tarefas t ON t.id = te.tarefa_id "
+                    "WHERE t.empresa = ? AND t.competencia = ? AND t.departamento = 'CONTABIL' AND t.arquivada_em IS "
+                    "NULL AND te.lucros = 1 AND te.situacao = 'PENDENTE'", (empresa, competencia)).fetchone()
+    if r is None:
+        return ""
+    t = tarefas.tarefa(con, r["tarefa_id"], (agora or dt.datetime.now()).date())
+    if not etapas.pode_mexer(t, usuario):
+        return ""
+    try:
+        etapas.executar(con, t, r["id"], "CONCLUIR", usuario, "distribuição de lucros importada no ERP", agora)
+    except etapas.ErroEtapa:      # ex.: etapa aguardando o Fiscal
+        return ""
+    return " Etapa \"Reinf / Distribuição de Lucros\" concluída."

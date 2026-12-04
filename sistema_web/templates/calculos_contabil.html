@@ -75,7 +75,7 @@
           </select>
           <p class="dica sem-margem dl-empresa-info"></p></div>
         {{ moeda('dl_lucro', 'Lucro a distribuir') }}
-        <div class="dl-exportacao"><label for="dl_comp">Competência</label><input type="month" id="dl_comp" data-campo="dl_comp">
+        <div class="dl-exportacao"><label for="dl_comp">Competência</label><input type="month" id="dl_comp" data-campo="dl_comp" value="{{ comp_lucros or '' }}">
           <p class="dica sem-margem">Mês do lucro (provisão no último dia).</p></div>
         <div class="dl-exportacao"><label for="dl_pag">Data do pagamento</label><input type="date" id="dl_pag" data-campo="dl_pag"></div>
         <div class="dl-exportacao"><label for="dl_c_la">Débito: Lucros acumulados</label><input type="text" id="dl_c_la" data-campo="dl_c_la" inputmode="numeric" maxlength="10" placeholder="código"></div>

@@ -38,7 +38,9 @@ def do_modelo(con: sqlite3.Connection, modelo_id: int) -> list:
 def texto_do_modelo(con: sqlite3.Connection, modelo_id: int) -> str:
     """Uma etapa por linha; marcas no fim entre colchetes: 'Regera Fiscal [Fiscal]', 'Importação de extrato [Bancos]'."""
     return "\n".join(e["nome"] + (f" [{SETORES_AGUARDA[e['aguarda']]}]" if e["aguarda"] else "")
-                     + (" [Bancos]" if e["bancos"] else "") for e in do_modelo(con, modelo_id))
+                     + (" [Bancos]" if e["bancos"] else "") + (" [Pede Fiscal]" if e["pede_fiscal"] else "")
+                     + (" [Lucros]" if e["lucros"] else "")
+                     for e in do_modelo(con, modelo_id))
 
 
 def ler_texto(texto: str) -> List[Dict]:
@@ -47,20 +49,25 @@ def ler_texto(texto: str) -> List[Dict]:
         linha = " ".join(linha.split()).lstrip("-•0123456789.) ").strip()
         if not linha:
             continue
-        aguarda, bancos = None, False
+        aguarda, bancos, pede, lucros = None, False, False, False
         while linha.endswith("]") and "[" in linha:
             nome, marca = linha[:linha.rindex("[")].strip(), linha[linha.rindex("[") + 1:-1].strip().upper()
             marca = {"FOLHA": "DP", "DEPARTAMENTO PESSOAL": "DP"}.get(marca, marca)
             if marca == "BANCOS":      # controle por banco (03/12/2026)
                 bancos = True
+            elif " ".join(marca.split()) in ("PEDE FISCAL", "PEDEFISCAL"):   # botão "Aguardando Fiscal" (04/12/2026)
+                pede = True
+            elif marca == "LUCROS":    # distribuição de lucros ligada à etapa (04/12/2026)
+                lucros = True
             elif marca in SETORES_AGUARDA and aguarda is None:
                 aguarda = marca
             else:
-                raise ErroEtapa(f"Dependência inválida em '{linha}': use [Fiscal], [DP] ou [Bancos].")
+                raise ErroEtapa(f"Dependência inválida em '{linha}': use [Fiscal], [DP], [Bancos], [Pede Fiscal] ou [Lucros].")
             linha = nome
         if not 2 <= len(linha) <= 80:
             raise ErroEtapa(f"Etapa com nome inválido: '{linha[:40]}' (2 a 80 caracteres).")
-        etapas.append({"nome": linha, "aguarda": aguarda, **({"bancos": 1} if bancos else {})})
+        etapas.append({"nome": linha, "aguarda": aguarda, **({"bancos": 1} if bancos else {}),
+                       **({"pede_fiscal": 1} if pede else {}), **({"lucros": 1} if lucros else {})})
     if len(etapas) > 40:
         raise ErroEtapa("No máximo 40 etapas por obrigação.")
     if len({e["nome"].lower() for e in etapas}) != len(etapas):
@@ -72,8 +79,10 @@ def salvar_do_modelo(con: sqlite3.Connection, modelo_id: int, etapas: List[Dict]
     """Troca as etapas do modelo (vale para as tarefas geradas daqui em diante)."""
     con.execute("DELETE FROM modelo_etapas WHERE modelo_id = ?", (modelo_id,))
     for i, e in enumerate(etapas, start=1):
-        con.execute("INSERT INTO modelo_etapas (modelo_id, ordem, nome, aguarda, bancos) VALUES (?, ?, ?, ?, ?)",
-                    (modelo_id, i, e["nome"], e.get("aguarda"), 1 if e.get("bancos") else 0))
+        con.execute("INSERT INTO modelo_etapas (modelo_id, ordem, nome, aguarda, bancos, pede_fiscal, lucros) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)", (modelo_id, i, e["nome"], e.get("aguarda"),
+                                                     1 if e.get("bancos") else 0, 1 if e.get("pede_fiscal") else 0,
+                                                     1 if e.get("lucros") else 0))
 
 
 # --------------------------------------------------------------------------------------------- tarefa
@@ -90,10 +99,11 @@ def copiar_para_tarefa(con: sqlite3.Connection, tarefa_id: int, modelo_id: int, 
     n = 0
     for e in do_modelo(con, modelo_id):
         herda = e["nome"].lower() in nao_aplica
-        con.execute("INSERT INTO tarefa_etapas (tarefa_id, ordem, nome, aguarda, situacao, por, obs, bancos) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        con.execute("INSERT INTO tarefa_etapas (tarefa_id, ordem, nome, aguarda, situacao, por, obs, bancos, "
+                    "pede_fiscal, lucros) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (tarefa_id, e["ordem"], e["nome"], e["aguarda"], "NAO_SE_APLICA" if herda else "PENDENTE",
-                     "sistema" if herda else None, "como na competência anterior" if herda else None, e["bancos"]))
+                     "sistema" if herda else None, "como na competência anterior" if herda else None, e["bancos"],
+                     e["pede_fiscal"], e["lucros"]))
         n += 1
     return n
 
@@ -121,7 +131,7 @@ def setores_pendentes(con: sqlite3.Connection, empresa: str, competencia: str) -
 
 def da_tarefa(con: sqlite3.Connection, t: Dict) -> List[Dict]:
     pend = setores_pendentes(con, t["empresa"], t["competencia"])
-    lista = [dict(r) for r in con.execute("SELECT te.*, m.a_confirmar, m.nota FROM tarefa_etapas te LEFT JOIN "
+    lista = [dict(r) for r in con.execute("SELECT te.*, m.a_confirmar, m.nota, m.retificacao FROM tarefa_etapas te LEFT JOIN "
                                           "modelos_obrigacao m ON m.id = te.modelo_id WHERE te.tarefa_id = ? "
                                           "ORDER BY te.ordem", (t["id"],))]
     proxima = next((e["id"] for e in lista if e["situacao"] == "PENDENTE"), None)
@@ -188,6 +198,12 @@ def executar(con: sqlite3.Connection, t: Dict, etapa_id: int, acao: str, usuario
         if faltam:
             raise ErroEtapa(f"Faltam {len(faltam)} banco(s) na conferência dos extratos: {', '.join(faltam)}. "
                             "Marque cada um como Importado ou Sem movimento.")
+    if novo == "CONCLUIDA" and e["lucros"]:   # distribuição de lucros (04/12/2026): lote sem importação trava
+        from . import lucros
+        faltam = lucros.pendencias_importacao(con, t["empresa"], t["competencia"])
+        if faltam:
+            raise ErroEtapa("Distribuição de lucros ainda não importada no ERP: " + "; ".join(faltam)
+                            + ". Marque a importação no lote (ou descarte o lote que não vale).")
     obs = " ".join((obs or "").split())[:300]
     quem, agora_txt = usuario["nome"], db.agora_txt(agora)
     if novo == "PENDENTE":
@@ -228,14 +244,17 @@ def gargalos(con: sqlite3.Connection, departamento: str, competencia: str,
 
 
 # --------------------------------------------------------------------------------------------- esteira padrão
-REAL_PRESUMIDO = ["Importação de extrato [Bancos]", "Reinf / Distribuição de Lucros", "Conferência dos boletos",
-                  "Importa NF de serviços", "Regera Fiscal [Fiscal]", "Provisiona ICMS",
+REAL_PRESUMIDO = ["Importação de extrato [Bancos]", "Reinf / Distribuição de Lucros [Lucros]", "Conferência dos boletos",
+                  "Importa NF de serviços [Pede Fiscal]", "Regera Fiscal [Fiscal] [Pede Fiscal]",
+                  "Provisiona ICMS [Pede Fiscal]",
                   "Provisiona ICMS ST, Diferencial, Antec. Alíq.", "Regera Folha [DP]", "Lançamento do estoque",
-                  "Lança Tarifa Cart. Crédito", "Concilia Folha [DP]", "Provisiona PIS e COFINS",
+                  "Lança Tarifa Cart. Crédito", "Concilia Folha [DP]",
+                  "Provisiona PIS e COFINS [Pede Fiscal]",
                   "Provisiona IRPJ e CSLL", "Verifica Fornecedores com saldo Invertido", "Verifica Impostos"]
-SIMPLES = ["Importação de extrato [Bancos]", "Reinf / Distribuição de Lucros", "Conferência dos boletos",
-           "Importa NF de serviços", "Regera Folha [DP]", "Lançamento do estoque", "Lança Tarifa Cart. Crédito",
-           "Concilia Folha [DP]", "Regera Fiscal [Fiscal]", "Provisiona Simples Nacional",
+SIMPLES = ["Importação de extrato [Bancos]", "Reinf / Distribuição de Lucros [Lucros]", "Conferência dos boletos",
+           "Importa NF de serviços [Pede Fiscal]", "Regera Folha [DP]", "Lançamento do estoque", "Lança Tarifa Cart. Crédito",
+           "Concilia Folha [DP]", "Regera Fiscal [Fiscal] [Pede Fiscal]",
+           "Provisiona Simples Nacional [Pede Fiscal]",
            "Provisiona ICMS ST, Diferencial, Antec. Alíq.", "Verifica Fornecedores com saldo Invertido",
            "Verifica Impostos"]
 ANUAIS = ["IBGE", "DEFIS", "VAF", "EBEF", "ECD", "ECF"]

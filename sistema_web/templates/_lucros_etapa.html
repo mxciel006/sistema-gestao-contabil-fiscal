@@ -1,0 +1,36 @@
+{# Distribuição de lucros na etapa marcada [Lucros] (04/12/2026). Sem script embutido (CSP). #}
+{% macro data_l(txt) -%}{{ txt[8:10] }}/{{ txt[5:7] }} {{ txt[11:16] }}{%- endmacro %}
+
+{% macro marca(d, alvo, rotulo, volta, pode) %}
+{% set feito = d[alvo ~ '_importado_em'] %}
+<span class="lucros-marca {{ 'lucros-ok' if feito else 'lucros-falta' }}">{{ '✓' if feito else '○' }} {{ rotulo }}{% if feito %} <span class="dica sem-margem">· {{ d[alvo ~ '_importado_por'] | pessoa }} {{ data_l(feito) }}</span>{% endif %}</span>
+{% if pode and d.situacao != 'DESCARTADA' %}<form method="post" action="{{ url_for('lucros_importacao', did=d.id) }}" class="form-inline">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="volta" value="{{ volta }}">
+  <input type="hidden" name="acao" value="{{ ('DESFAZER_' if feito else '') ~ alvo | upper }}">
+  {% if feito %}<button class="botao-icone-linha" type="submit" title="Desfazer a marcação" aria-label="Desfazer a marcação de {{ rotulo }}">↺</button>
+  {% else %}<button class="botao secundario pequeno" type="submit">Marcar importado</button>{% endif %}
+</form>{% endif %}
+{% endmacro %}
+
+{% macro lote(d, volta, pode) %}
+<li class="lucros-lote lucros-{{ d.situacao }}">
+  <div class="lucros-lote-topo"><a href="{{ url_for('lucros_ver', did=d.id, de=volta) }}"><strong>Lote nº {{ d.id }}</strong></a>
+    <span class="dica sem-margem">{{ d.total_txt }} · pagamento {{ d.data_pagamento[8:10] }}/{{ d.data_pagamento[5:7] }}/{{ d.data_pagamento[:4] }} · exportado por {{ d.criado_por | pessoa }}</span>
+    <span class="etq lucros-selo lucros-selo-{{ d.situacao }}">{{ d.situacao_rotulo }}</span></div>
+  {% if d.situacao == 'DESCARTADA' %}<p class="dica sem-margem">Descartado por {{ d.descartada_por | pessoa }}: {{ d.motivo_descarte }}</p>
+  {% else %}<div class="lucros-marcas">
+    <div>{{ marca(d, 'lanctos', 'lanctos.txt na Contabilidade', volta, pode) }}</div>
+    <div>{% if d.reinf %}{{ marca(d, 'reinf', 'Reinf no Escrita Fiscal', volta, pode) }}{% else %}<span class="dica sem-margem">Sem CSV da Reinf (sócios com IRRF)</span>{% endif %}</div>
+  </div>{% endif %}
+</li>
+{% endmacro %}
+
+{% macro na_etapa(t, e, lotes, faltam) %}
+{% set volta = request.full_path.rstrip('?') %}
+<div class="lucros-etapa">
+  {% if lotes %}<ul class="lucros-lotes">{% for d in lotes %}{{ lote(d, volta, pode_lucros_e) }}{% endfor %}</ul>
+  {% else %}<p class="dica sem-margem">Nenhuma distribuição de lucros exportada para {{ comp_br(t.competencia) }}. Sem distribuição no mês, conclua a etapa (ou marque "não se aplica").</p>{% endif %}
+  {% if faltam and e.situacao == 'PENDENTE' %}<p class="dica sem-margem faltam-bancos">Para concluir: marque a importação no ERP ({{ faltam | join('; ') }}).</p>{% endif %}
+  {% if pode_lucros_e %}<a class="botao secundario pequeno" href="{{ url_for('calculos', setor='contabil', aba='lucros', empresa=t.empresa, comp=t.competencia) }}">{{ 'Nova distribuição' if lotes else 'Fazer a distribuição' }}</a>{% endif %}
+</div>
+{% endmacro %}

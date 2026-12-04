@@ -5,7 +5,33 @@
   <h1>Distribuição de lucros <small>{{ d.empresa_nome }} · competência {{ comp_br(d.competencia) }}</small></h1>
   <a class="botao secundario pequeno" href="{{ url_for('calculos', setor='contabil', aba='lucros', empresa=d.empresa) }}">Nova distribuição</a>
 </div>
-<p class="dica">Exportada em {{ d.criado_em | data_br }} por {{ d.criado_por | pessoa }} · pagamento em {{ d.data_pagamento[8:10] }}/{{ d.data_pagamento[5:7] }}/{{ d.data_pagamento[:4] }}</p>
+{% from "_lucros_etapa.html" import marca with context %}
+<p class="dica">Lote nº {{ d.id }} · exportada em {{ d.criado_em | data_br }} por {{ d.criado_por | pessoa }} · pagamento em {{ d.data_pagamento[8:10] }}/{{ d.data_pagamento[5:7] }}/{{ d.data_pagamento[:4] }}
+  · <span class="etq lucros-selo lucros-selo-{{ d.situacao }}">{{ situacoes_l[d.situacao] }}</span>{% if volta %} · <a href="{{ volta }}">← voltar</a>{% endif %}</p>
+{% if d.situacao == 'DESCARTADA' %}<div class="msg msg-aviso">Lote descartado em {{ d.descartada_em | data_br }} por {{ d.descartada_por | pessoa }}: {{ d.motivo_descarte }}. Não importe estes arquivos.</div>{% endif %}
+
+<section class="bloco" id="importacao">
+  <h2>Importação no ERP</h2>
+  <p class="dica">Depois de importar cada arquivo no ERP, marque aqui (quem e quando ficam registrados). Com tudo marcado, a etapa "Reinf / Distribuição de Lucros" da competência é concluída.</p>
+  {% set lote_l = {'id': d.id, 'situacao': d.situacao, 'lanctos_importado_em': d.lanctos_importado_em, 'lanctos_importado_por': d.lanctos_importado_por,
+                   'reinf_importado_em': d.reinf_importado_em, 'reinf_importado_por': d.reinf_importado_por} %}
+  <div class="lucros-marcas">
+    <div>{{ marca(lote_l, 'lanctos', 'lanctos.txt importado na Contabilidade', '', pode_marcar) }}</div>
+    <div>{% if d.reinf %}{{ marca(lote_l, 'reinf', 'CSV da Reinf importado no Escrita Fiscal', '', pode_marcar) }}{% else %}<span class="dica sem-margem">Sem CSV da Reinf neste lote (todos os sócios com IRRF).</span>{% endif %}</div>
+  </div>
+  {% if pode_marcar and d.situacao != 'DESCARTADA' and not d.lanctos_importado_em and not d.reinf_importado_em %}
+  <details class="popover espaco-acima"><summary class="botao secundario pequeno">Descartar lote</summary>
+    <div class="caixa-suspensa"><form method="post" action="{{ url_for('lucros_descartar', did=d.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label for="lc-motivo">Motivo (obrigatório)</label>
+      <textarea id="lc-motivo" name="motivo" rows="3" required minlength="5" maxlength="300" placeholder="ex.: valores errados, exportado de novo"></textarea>
+      <p class="dica sem-margem">O lote fica no histórico, mas deixa de contar para a etapa. Reexportar a competência já descarta sozinho o lote anterior ainda não importado.</p>
+      <button class="botao pequeno espaco-acima" type="submit">Descartar</button>
+    </form></div></details>{% endif %}
+  <details class="pend-historico"><summary class="dica">Histórico do lote</summary><ol>
+    {% for ev in eventos_l %}<li><span class="dica">{{ ev.data_hora | data_br }}</span> <strong>{{ ev.usuario | pessoa }}</strong> · {{ acoes_ev[ev.acao] }}{% if ev.detalhe %}: <em>{{ ev.detalhe }}</em>{% endif %}</li>{% endfor %}
+  </ol></details>
+</section>
 {% for a in d.avisos %}<div class="msg msg-aviso">{{ a }}</div>{% endfor %}
 
 <div class="kpis">

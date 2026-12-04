@@ -160,6 +160,8 @@ def abrir(con: sqlite3.Connection, t: Dict, etapa_id: int, descricao: str, u,
     e = con.execute("SELECT * FROM tarefa_etapas WHERE id = ? AND tarefa_id = ?", (etapa_id, t["id"])).fetchone()
     if e is None:
         raise ErroPendencia("Etapa não encontrada.")
+    if not e["pede_fiscal"]:
+        raise ErroPendencia("Esta etapa não pede ação ao Fiscal (marca [Pede Fiscal] no modelo).")
     if e["situacao"] != "PENDENTE":
         raise ErroPendencia("Só etapas pendentes podem aguardar o Fiscal.")
     if con.execute("SELECT 1 FROM pendencias_fiscal WHERE etapa_id = ? AND situacao = 'ABERTA'", (etapa_id,)).fetchone():

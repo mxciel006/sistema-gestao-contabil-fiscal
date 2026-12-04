@@ -1,7 +1,9 @@
 """Chat interno (26/11/2026).
 
-Decisões do usuário (26/11/2026): conversa direta entre quaisquer colaboradores (todos os setores); grupos e canais
-só o Admin cria (canais de saída: "Avisos gerais", em que só o Admin escreve, e um por setor); responder/citar e
+Decisões do usuário (26/11/2026): conversa direta entre quaisquer colaboradores (todos os setores); grupos só o
+Admin cria (os CANAIS "Avisos gerais" e por setor foram RETIRADOS em 04/12/2026, a pedido do usuário: estavam vazios e
+foram apagados; para avisos, grupo com "Só o Admin escreve"); foto do grupo (04/12/2026): só o Admin envia/troca,
+PNG/JPG/WEBP até 2 MB, em dados_sistema/chat/grupos/<id>.<ext>, sem coluna no banco; responder/citar e
 reagir; editar e apagar a própria mensagem a qualquer tempo, com o original guardado para o Admin (chat_versoes,
 somente-inclusão); confirmação de leitura (entregue/lido) só na conversa direta; arquivos de qualquer tipo até
 25 MB, guardados para sempre (dados_sistema/chat); presença só Online/Offline (a do sistema); som e notificação;
@@ -26,7 +28,8 @@ from . import auth, db
 
 LIMITE_ARQUIVO = 25 * 1024 * 1024
 REACOES = ("👍", "❤️", "😂", "😮", "✅", "🙏")
-SETORES_CANAL = {"TODOS": "Avisos gerais", "CONTABIL": "Dep. Contábil", "FISCAL": "Dep. Fiscal", "DP": "Dep. Pessoal"}
+FOTO_LIMITE = 2 * 1024 * 1024
+FOTO_TIPOS = (".png", ".jpg", ".jpeg", ".webp")
 AVISO = "As conversas deste chat são corporativas e podem ser acessadas pela administração."
 
 
@@ -39,24 +42,15 @@ def _admin(u) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ conversas
-def garantir_canais(con: sqlite3.Connection, agora: Optional[dt.datetime] = None) -> None:
-    for alvo, nome in SETORES_CANAL.items():
-        con.execute("INSERT OR IGNORE INTO chat_conversas (tipo, nome, chave, alvo, so_admin_escreve, criado_em) "
-                    "VALUES ('CANAL', ?, ?, ?, ?, ?)", (nome, f"canal:{alvo}", alvo, 1 if alvo == "TODOS" else 0,
-                                                       db.agora_txt(agora)))
-
-
-def _no_canal(u, conv) -> bool:
-    return conv["alvo"] == "TODOS" or _admin(u) or u["departamento"] == conv["alvo"]
-
-
-def garantir_membros_canais(con: sqlite3.Connection, u, agora: Optional[dt.datetime] = None) -> None:
-    """Canais têm membros pelo setor: cria a linha de membro (leitura) do usuário quando ele tem direito."""
-    for c in con.execute("SELECT * FROM chat_conversas WHERE tipo = 'CANAL'").fetchall():
-        if _no_canal(u, c):
-            con.execute("INSERT OR IGNORE INTO chat_membros (conversa_id, usuario_id, lida_id, entregue_id, entrou_em) "
-                        "VALUES (?, ?, ?, ?, ?)", (c["id"], u["id"], c["ultima_msg_id"], c["ultima_msg_id"],
-                                                   db.agora_txt(agora)))
+def remover_canais(con: sqlite3.Connection) -> int:
+    """Canais retirados (04/12/2026, pedido do usuário): apaga os canais SEM mensagens (os 4 estavam vazios).
+    Canal que tiver mensagem (não deveria existir) fica no banco, mas não aparece em lugar nenhum."""
+    ids = [r["id"] for r in con.execute("SELECT c.id FROM chat_conversas c WHERE c.tipo = 'CANAL' AND NOT EXISTS "
+                                        "(SELECT 1 FROM chat_mensagens x WHERE x.conversa_id = c.id)")]
+    for cid in ids:
+        con.execute("DELETE FROM chat_membros WHERE conversa_id = ?", (cid,))
+        con.execute("DELETE FROM chat_conversas WHERE id = ?", (cid,))
+    return len(ids)
 
 
 def conversa(con: sqlite3.Connection, cid: int):
@@ -64,10 +58,8 @@ def conversa(con: sqlite3.Connection, cid: int):
 
 
 def eh_membro(con: sqlite3.Connection, u, conv) -> bool:
-    if conv is None:
+    if conv is None or conv["tipo"] == "CANAL":
         return False
-    if conv["tipo"] == "CANAL":
-        return _no_canal(u, conv)
     return con.execute("SELECT 1 FROM chat_membros WHERE conversa_id = ? AND usuario_id = ?",
                        (conv["id"], u["id"])).fetchone() is not None
 
@@ -76,7 +68,7 @@ def acesso(con: sqlite3.Connection, u, conv) -> str:
     """'MEMBRO' (lê e escreve), 'SUPERVISAO' (Admin, só leitura) ou '' (sem acesso)."""
     if eh_membro(con, u, conv):
         return "MEMBRO"
-    return "SUPERVISAO" if conv is not None and _admin(u) else ""
+    return "SUPERVISAO" if conv is not None and conv["tipo"] != "CANAL" and _admin(u) else ""
 
 
 def pode_escrever(con, u, conv) -> bool:
@@ -133,14 +125,60 @@ def salvar_grupo(con: sqlite3.Connection, admin, gid: Optional[int], nome: str, 
 
 
 def membros(con: sqlite3.Connection, conv) -> list:
-    if conv["tipo"] == "CANAL":
-        cond = "" if conv["alvo"] == "TODOS" else " AND (u.perfil = 'ADMIN' OR u.departamento = ?)"
-        args = [] if conv["alvo"] == "TODOS" else [conv["alvo"]]
-        return con.execute(f"SELECT u.id, u.nome, u.departamento, u.perfil FROM usuarios u WHERE u.ativo = 1{cond} "
-                           "ORDER BY u.nome COLLATE NOCASE", args).fetchall()
     return con.execute("SELECT u.id, u.nome, u.departamento, u.perfil FROM chat_membros m JOIN usuarios u "
                        "ON u.id = m.usuario_id WHERE m.conversa_id = ? ORDER BY u.nome COLLATE NOCASE",
                        (conv["id"],)).fetchall()
+
+
+# ------------------------------------------------------------------------------------------------ foto do grupo
+def _assinatura_imagem(conteudo: bytes) -> Optional[str]:
+    if conteudo[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if conteudo[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if conteudo[:4] == b"RIFF" and conteudo[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def foto_grupo(pasta: Path, gid: int) -> Optional[Path]:
+    """Arquivo da foto do grupo (dados_sistema/chat/grupos/<id>.<ext>) ou None."""
+    for ext in (".png", ".jpg", ".webp"):
+        p = Path(pasta) / "grupos" / f"{int(gid)}{ext}"
+        if p.is_file():
+            return p
+    return None
+
+
+def salvar_foto_grupo(con: sqlite3.Connection, admin, gid: int, nome: str, conteudo: Optional[bytes],
+                      pasta: Path) -> Optional[Path]:
+    """Só o Admin (decisão do usuário, 04/12/2026). conteudo None = remover (volta ao ícone padrão).
+    PNG/JPG/WEBP até 2 MB, conferido pela assinatura do arquivo (não só pela extensão)."""
+    if not _admin(admin):
+        raise ErroChat("Só o Admin troca a foto do grupo.")
+    g = conversa(con, gid)
+    if g is None or g["tipo"] != "GRUPO":
+        raise ErroChat("Grupo não encontrado.")
+    ext = None
+    if conteudo is not None:
+        if not conteudo:
+            raise ErroChat("Escolha uma imagem.")
+        if len(conteudo) > FOTO_LIMITE:
+            raise ErroChat("A foto passa de 2 MB.")
+        if Path(nome or "").suffix.lower() not in FOTO_TIPOS:
+            raise ErroChat("Use uma imagem PNG, JPG ou WEBP.")
+        ext = _assinatura_imagem(conteudo)
+        if ext is None:
+            raise ErroChat("O arquivo não é uma imagem PNG, JPG ou WEBP válida.")
+    destino = Path(pasta) / "grupos"
+    destino.mkdir(parents=True, exist_ok=True)
+    for velho in (".png", ".jpg", ".webp"):
+        (destino / f"{int(gid)}{velho}").unlink(missing_ok=True)
+    if ext is None:
+        return None
+    alvo = destino / f"{int(gid)}{ext}"
+    alvo.write_bytes(conteudo)
+    return alvo
 
 
 def _dep(u) -> str:
@@ -151,13 +189,13 @@ def _dep(u) -> str:
 def lista(con: sqlite3.Connection, u, online: Iterable[int], supervisao: bool = False) -> List[Dict]:
     """Conversas do usuário (ou, em supervisão do Admin, todas), com prévia da última mensagem e não lidas."""
     on = set(online)
-    garantir_membros_canais(con, u)
     if supervisao and _admin(u):
-        convs = con.execute("SELECT * FROM chat_conversas ORDER BY ultima_msg_id DESC, id DESC").fetchall()
+        convs = con.execute("SELECT * FROM chat_conversas WHERE tipo <> 'CANAL' "
+                            "ORDER BY ultima_msg_id DESC, id DESC").fetchall()
     else:
         convs = con.execute("SELECT c.* FROM chat_conversas c JOIN chat_membros m ON m.conversa_id = c.id "
-                            "WHERE m.usuario_id = ? ORDER BY c.ultima_msg_id DESC, c.id DESC", (u["id"],)).fetchall()
-        convs = [c for c in convs if c["tipo"] != "CANAL" or _no_canal(u, c)]
+                            "WHERE m.usuario_id = ? AND c.tipo <> 'CANAL' ORDER BY c.ultima_msg_id DESC, c.id DESC",
+                            (u["id"],)).fetchall()
     out = []
     for c in convs:
         m = con.execute("SELECT lida_id FROM chat_membros WHERE conversa_id = ? AND usuario_id = ?",
@@ -352,13 +390,11 @@ def marcar_lida(con: sqlite3.Connection, u, conv, ate_id: int) -> None:
 
 def novidades(con: sqlite3.Connection, u, desde: int = 0) -> Dict:
     """Contador de não lidas + mensagens novas de outros (para som/notificação). Marca como 'entregue'."""
-    garantir_membros_canais(con, u)
-    rows = con.execute("SELECT m.conversa_id, m.lida_id, c.tipo, c.nome, c.alvo, c.ultima_msg_id FROM chat_membros m "
-                       "JOIN chat_conversas c ON c.id = m.conversa_id WHERE m.usuario_id = ?", (u["id"],)).fetchall()
+    rows = con.execute("SELECT m.conversa_id, m.lida_id, c.tipo, c.nome, c.ultima_msg_id FROM chat_membros m "
+                       "JOIN chat_conversas c ON c.id = m.conversa_id WHERE m.usuario_id = ? AND c.tipo <> 'CANAL'",
+                       (u["id"],)).fetchall()
     por, total = {}, 0
     for r in rows:
-        if r["tipo"] == "CANAL" and not _no_canal(u, r):
-            continue
         if r["ultima_msg_id"] > r["lida_id"]:
             n = con.execute("SELECT COUNT(*) n FROM chat_mensagens WHERE conversa_id = ? AND id > ? AND autor_id <> ?",
                             (r["conversa_id"], r["lida_id"], u["id"])).fetchone()["n"]
@@ -374,7 +410,7 @@ def novidades(con: sqlite3.Connection, u, desde: int = 0) -> Dict:
         for x in con.execute("SELECT x.id, x.conversa_id, x.texto, u2.nome autor, c.tipo, c.nome FROM chat_mensagens x "
                              "JOIN chat_membros m ON m.conversa_id = x.conversa_id AND m.usuario_id = ? "
                              "JOIN usuarios u2 ON u2.id = x.autor_id JOIN chat_conversas c ON c.id = x.conversa_id "
-                             "WHERE x.id > ? AND x.autor_id <> ? AND x.apagado_em IS NULL AND x.id > m.lida_id "
+                             "WHERE x.id > ? AND x.autor_id <> ? AND x.apagado_em IS NULL AND x.id > m.lida_id AND c.tipo <> 'CANAL' "
                              "ORDER BY x.id DESC LIMIT 5", (u["id"], desde, u["id"])):
             novas.append({"id": x["id"], "conversa": x["conversa_id"], "autor": x["autor"],
                           "onde": x["nome"] if x["tipo"] != "DIRETA" else "", "trecho": (x["texto"] or "📎 arquivo")[:120]})
@@ -391,9 +427,11 @@ def busca(con: sqlite3.Connection, u, q: str) -> Dict:
         "SELECT id, nome, departamento, perfil FROM usuarios WHERE ativo = 1 AND excluido_em IS NULL AND id <> ? "
         "ORDER BY nome COLLATE NOCASE", (u["id"],)) if t in util.norm_txt(p["nome"] + " " + _dep(p))][:10]
     if _admin(u):
-        ids = [r["id"] for r in con.execute("SELECT id FROM chat_conversas")]
+        ids = [r["id"] for r in con.execute("SELECT id FROM chat_conversas WHERE tipo <> 'CANAL'")]
     else:
-        ids = [r["conversa_id"] for r in con.execute("SELECT conversa_id FROM chat_membros WHERE usuario_id = ?", (u["id"],))]
+        ids = [r["conversa_id"] for r in con.execute("SELECT m.conversa_id FROM chat_membros m JOIN chat_conversas c "
+                                                     "ON c.id = m.conversa_id WHERE m.usuario_id = ? AND "
+                                                     "c.tipo <> 'CANAL'", (u["id"],))]
     if not ids:
         return {"pessoas": pessoas, "mensagens": [], "arquivos": []}
     marc = ",".join("?" * len(ids))
