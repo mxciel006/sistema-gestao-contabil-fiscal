@@ -1,5 +1,7 @@
 # Sistema de Gestão Contábil e Fiscal
 
+[![testes](https://github.com/mxciel006/sistema-gestao-contabil-fiscal/actions/workflows/testes.yml/badge.svg)](https://github.com/mxciel006/sistema-gestao-contabil-fiscal/actions/workflows/testes.yml)
+
 Intranet para escritórios de contabilidade: carteira de clientes por setor, esteiras de fechamento mensal com etapas,
 agenda de vencimentos, **painel analítico contábil** (Razão, Balancete e extratos com KPIs, gráficos e alertas de
 divergência), conciliação de despesas a partir de relatórios do ERP contábil, leitura de NF de serviços (XML, PDF e
@@ -170,7 +172,7 @@ Host (`cscript`) e são pulados fora do Windows.
 
 ## Licença
 
-Todos os direitos reservados. O código está público apenas para consulta (portfólio); não há licença de uso,
+Todos os direitos reservados (ver [LICENSE](LICENSE)). O código está público apenas para consulta (portfólio); não há licença de uso,
 cópia ou redistribuição.
 
 Dependências de terceiros mantêm as próprias licenças — em especial `brazilfiscalreport` (LGPL-3.0), usada sem
